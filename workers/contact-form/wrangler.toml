@@ -13,10 +13,27 @@ preview_urls = false
 routes = [
   { pattern = "www.narli-digital.de/api/contact", zone_name = "narli-digital.de" },
   { pattern = "narli-digital.de/api/contact", zone_name = "narli-digital.de" },
+  # Help chat: the visitors' API, the owner's inbox and its API (src/support-routes.js).
+  { pattern = "www.narli-digital.de/api/support*", zone_name = "narli-digital.de" },
+  { pattern = "narli-digital.de/api/support*", zone_name = "narli-digital.de" },
+  { pattern = "www.narli-digital.de/admin/destek*", zone_name = "narli-digital.de" },
+  { pattern = "www.narli-digital.de/api/admin/*", zone_name = "narli-digital.de" },
 ]
 
 [vars]
 CONTACT_FROM = "website@narli-digital.de"
+# Where visitors' replies to our help-chat answers go (forwarded to the inbox by src/inbox.js).
+REPLY_TO = "info@narli-digital.de"
+
+# The help chat's conversations, the owner's sign-in and the e-mail counters: one SQLite-backed
+# Durable Object in the EU jurisdiction (src/support-desk.js). Deleted 180 days after the last message.
+[[durable_objects.bindings]]
+name = "SUPPORT"
+class_name = "SupportDesk"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SupportDesk"]
 
 [[send_email]]
 name = "MAIL"

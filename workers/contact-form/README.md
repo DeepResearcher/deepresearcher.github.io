@@ -60,3 +60,54 @@ It needs three repository secrets:
 ```sh
 node --test test/*.test.mjs
 ```
+
+## 3. Help chat (Hilfe-Chat)
+
+A chat bubble at the bottom right of every page (`support-chat.js`, `support-chat.css` in the site
+root, German and English). The visitor writes, gives an e-mail address, and sees our answer in the
+chat while on the site and by e-mail. Built like the Bildorai help chat.
+
+| Part | Where |
+|---|---|
+| Bubble and chat panel | `/support-chat.js`, `/support-chat.css` (linked on every page) |
+| Visitor API | `POST /api/support` (first message), `GET`/`POST /api/support/<id>` (key in `x-support-token`) |
+| Owner's inbox | `https://www.narli-digital.de/admin/destek` (Turkish), API `/api/admin/support[/<id>]` |
+| Storage | Durable Object `SupportDesk` (SQLite, EU jurisdiction), `src/support-desk.js` |
+| Rules, e-mails, words | `src/support-core.js`, requests in `src/support-routes.js`, inbox page in `src/admin-page.js` |
+
+- **The visitor's key.** Random, kept in the Durable Object and in the visitor's `localStorage`
+  (`narli-support`). The answer e-mail links to `/#hilfe=<id>.<key>` (`/en/#hilfe=…` in English):
+  after `#`, so the key never reaches a server log.
+- **Live.** The open chat asks for the conversation every 4 s (only while the tab is visible), the
+  closed bubble every 60 s and shows a red dot for a new answer. The inbox refreshes the list every
+  15 s and the open conversation every 5 s.
+- **Signing in to /admin/destek.** No password: "Giriş linkini gönder" e-mails a one-time link
+  (15 minutes) to `CONTACT_TO`; opening it and pressing "Giriş yap" sets a session cookie for 30
+  days (`__Host-nd_chat`, HttpOnly, SameSite=Strict). Links and sessions are stored only as SHA-256
+  hashes. At most 5 link e-mails an hour.
+- **Spam.** A hidden field, at least 2 s before the first message, per IP address and hour at most
+  6 new conversations and 40 messages (counted in the Durable Object under a hash of the address),
+  2,000 characters per message, 40 visitor messages per conversation, at most 30 e-mails an hour to
+  the owner (the rest is still saved and listed).
+- **Deletion.** Daily alarm in the Durable Object: conversations 180 days after the last message,
+  expired links and sessions, old counters. The owner can delete a conversation at once.
+- **Privacy policy.** `datenschutz.html`, "Hilfe-Chat" (`#hilfe-chat`) and section 5.
+
+### E-mails
+
+- **To the owner** (`CONTACT_TO`): every visitor message, Reply-To the visitor. Replying from Gmail
+  reaches the visitor but does not appear in the chat; answering on `/admin/destek` does both.
+- **To the visitor:** our answer (text and HTML, button back to the chat), from `CONTACT_FROM`,
+  Reply-To `REPLY_TO` (info@). Cloudflare sends to any address only when the domain is onboarded
+  for Email Sending and the account is on the Workers Paid plan; otherwise it only sends to
+  verified destination addresses. When Cloudflare refuses, `/admin/destek` says so (with
+  Cloudflare's reason) and offers the same e-mail ready in Gmail.
+
+### Local test
+
+`wrangler dev` needs a runtime that knows `cloudflare:email` (wrangler 4.169 or newer). Copy the
+site (without `workers/`) to a folder and run, from this folder:
+
+```sh
+npx wrangler@4.169.1 dev --assets <site-copy> --port 8787 --var DEV_ORIGIN:http://localhost:8787 --var CONTACT_TO:owner@example.com
+```

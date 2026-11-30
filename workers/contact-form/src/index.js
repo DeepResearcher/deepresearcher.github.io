@@ -2,10 +2,15 @@
 // - fetch: the request forms, POST https://www.narli-digital.de/api/contact. Checks the request,
 //   filters bots, limits requests per IP and sends the message as an e-mail via Cloudflare Email
 //   Routing to our inbox. Form messages are not stored. Personal data is never logged.
+// - fetch: the help chat, /api/support, /admin/destek and /api/admin/support (support-routes.js),
+//   with its conversations in the SupportDesk Durable Object (support-desk.js).
 // - email: incoming mail for info@ (forward; keep what the inbox refuses, see inbox.js).
 import { EmailMessage } from "cloudflare:email";
 import { handleIncoming } from "./inbox.js";
 import { buildEmail, looksLikeBot, validate } from "./message.js";
+import { handleSupport } from "./support-routes.js";
+
+export { SupportDesk } from "./support-desk.js";
 
 const ALLOWED_ORIGINS = new Set(["https://www.narli-digital.de", "https://narli-digital.de"]);
 const MAX_BYTES = 20_000;
@@ -17,7 +22,10 @@ const json = (body, status = 200, headers = {}) =>
   });
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    const support = await handleSupport(request, env, ctx);
+    if (support) return support;
+
     if (request.method !== "POST") return json({ ok: false, error: "method" }, 405, { Allow: "POST" });
     if (!ALLOWED_ORIGINS.has(request.headers.get("Origin"))) return json({ ok: false, error: "origin" }, 403);
     if (!(request.headers.get("Content-Type") || "").toLowerCase().startsWith("application/json")) {

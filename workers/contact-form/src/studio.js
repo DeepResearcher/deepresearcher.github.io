@@ -1,0 +1,247 @@
+// Website-Studio (v0-style), the server side.
+//   POST /api/website-studio            {mode: "create", brief} | {mode: "edit", html, instruction}
+//                                       | {mode: "part", html: <element>, instruction, page: <page html>}
+//                                       -> streamed plain text: the model's HTML as it is written
+//   POST /api/website-studio/save       {html} -> {link}: keeps a design for the offer request (90 days)
+//   GET  /studio-frame                  the preview frame (Tailwind in the browser, no inline scripts)
+//   GET  /studio-frame?d=<id>&k=<key>   a saved design, for the owner and the customer
+// Every AI call passes two limits counted in the SupportDesk Durable Object: per hashed IP address
+// and hour, and in total per day (STUDIO_DAILY_LIMIT).
+import { desk } from "./desk.js";
+import { isToken, newToken, randomHex, sha256Hex } from "./support-core.js";
+
+export const STUDIO_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
+export const FALLBACK_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+export const MAX_BRIEF = 1200;
+export const MAX_INSTRUCTION = 800;
+export const MAX_PAGE_HTML = 60_000;
+export const MAX_PART_HTML = 12_000;
+const PER_IP_HOUR = 20;
+const DEFAULT_DAILY_LIMIT = 80;
+const DESIGN_ID = /^[0-9a-z]{6,10}-[0-9a-f]{12}$/;
+const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
+
+/** Images the model may use: our own photos, served from this site. */
+export const STUDIO_IMAGES = {
+  "/assets/website-draft/bakery.webp": "Sauerteigbrot auf einem Holztisch (Bäckerei, Café, Lebensmittel)",
+  "/assets/website-draft/workshop.webp": "Maßgefertigte Holzschränke in einer Werkstatt (Handwerk, Schreinerei, Innenausbau)",
+  "/assets/website-draft/studio.webp": "Yogamatten in einem hellen Raum (Yoga, Kurse, Wellness, Therapie)",
+};
+
+const RULES = [
+  "Du bist ein erfahrener Webdesigner und baust deutschsprachige Websites für kleine Unternehmen mit Tailwind CSS (Version 4, Utility-Klassen).",
+  "Antworte ausschließlich mit HTML für den Inhalt des <body>: kein <html>, <head>, <body>, kein Markdown, keine Erklärungen, kein JavaScript, keine Event-Attribute.",
+  "Gestalte modern, hochwertig und abwechslungsreich: großzügiger Weißraum, klare Typografie, eine passende Farbwelt (Tailwind-Farben), abgerundete Karten, dezente Schatten, sinnvolle Abschnitte. Die Seite muss auf dem Handy gut aussehen (responsive Klassen wie md: und lg:).",
+  "Aufbau einer Startseite: Kopfzeile mit Name und Navigation (Anker-Links auf die Abschnitte), Hero mit Überschrift, Einleitung und Button, dann passende Abschnitte (z. B. Leistungen, Vorteile, Ablauf, Über uns, Öffnungszeiten und Anfahrt, Kontakt mit einfachem Formular) und eine Fußzeile mit Links Impressum und Datenschutz. Jeder Abschnitt hat eine id.",
+  `Bilder: verwende nur diese Adressen, wenn sie passen, sonst Farbflächen, Verläufe oder einfache Inline-SVG-Icons: ${Object.entries(STUDIO_IMAGES).map(([url, text]) => `${url} (${text})`).join("; ")}. Jedes Bild bekommt einen alt-Text.`,
+  "Fakten nur aus der Beschreibung: Erfinde keine Telefonnummern, E-Mail-Adressen, Adressen, Preise, Öffnungszeiten, Kundenstimmen, Bewertungen, Auszeichnungen, Zahlen oder Qualifikationen. Wo solche Angaben fehlen, schreibe einen sichtbaren Platzhalter in eckigen Klammern, z. B. [Telefonnummer] oder [Öffnungszeiten].",
+  "Texte: freundlich, konkret, Sie-Form, keine Superlative wie die besten oder führend.",
+].join("\n");
+
+function prompts(input) {
+  if (input.mode === "create") {
+    return [
+      { role: "system", content: RULES },
+      { role: "user", content: `Erstelle die Startseite für dieses Unternehmen. Beschreibung:\n"""${input.brief}"""` },
+    ];
+  }
+  if (input.mode === "edit") {
+    return [
+      { role: "system", content: `${RULES}\nDu bearbeitest eine bestehende Seite: Setze den Änderungswunsch um und behalte alles andere bei. Antworte mit dem vollständigen neuen HTML der Seite.` },
+      { role: "user", content: `Aktuelle Seite:\n${input.html}\n\nÄnderungswunsch:\n"""${input.instruction}"""` },
+    ];
+  }
+  return [
+    { role: "system", content: `${RULES}\nDu bearbeitest genau ein Element einer bestehenden Seite. Antworte nur mit dem neuen HTML dieses einen Elements (gleiches äußeres Element), passend zum Stil der Seite.` },
+    { role: "user", content: `Seite (zur Orientierung, gekürzt):\n${input.page.slice(0, 20_000)}\n\nElement, das geändert werden soll:\n${input.html}\n\nÄnderungswunsch:\n"""${input.instruction}"""` },
+  ];
+}
+
+const clean = (value, max) => (typeof value === "string" ? value.replace(/\r\n?/g, "\n").trim().slice(0, max) : "");
+
+/** Checks a studio request; returns {input} or {error, status}. */
+export function readStudioRequest(body) {
+  const mode = body?.mode;
+  if (mode === "create") {
+    const brief = clean(body.brief, MAX_BRIEF);
+    return brief.length >= 15 ? { input: { mode, brief } } : { error: "brief", status: 422 };
+  }
+  if (mode === "edit" || mode === "part") {
+    const instruction = clean(body.instruction, MAX_INSTRUCTION);
+    const html = typeof body.html === "string" ? body.html : "";
+    if (instruction.length < 3) return { error: "instruction", status: 422 };
+    if (!html.trim() || html.length > (mode === "part" ? MAX_PART_HTML : MAX_PAGE_HTML)) return { error: "html", status: 422 };
+    const page = mode === "part" && typeof body.page === "string" ? body.page.slice(0, MAX_PAGE_HTML) : "";
+    return { input: { mode, html, instruction, page } };
+  }
+  return { error: "mode", status: 422 };
+}
+
+/** The text in one server-sent event of Workers AI (old "response" or OpenAI-style deltas); never reasoning. */
+export function eventText(data) {
+  if (!data || data === "[DONE]") return "";
+  try {
+    const value = JSON.parse(data);
+    if (typeof value.response === "string") return value.response;
+    const choice = value.choices?.[0];
+    if (typeof choice?.delta?.content === "string") return choice.delta.content;
+    if (typeof choice?.text === "string") return choice.text;
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+/** Turns the model's server-sent events into a plain text stream of its answer. */
+export function textStream(sse) {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = "";
+  return sse.pipeThrough(new TransformStream({
+    transform(chunk, controller) {
+      buffer += decoder.decode(chunk, { stream: true });
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data:")) continue;
+        const text = eventText(line.slice(5).trim());
+        if (text) controller.enqueue(encoder.encode(text));
+      }
+    },
+    flush(controller) {
+      if (buffer.startsWith("data:")) {
+        const text = eventText(buffer.slice(5).trim());
+        if (text) controller.enqueue(encoder.encode(text));
+      }
+    },
+  }));
+}
+
+async function withinLimits(request, env) {
+  const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+  const store = desk(env);
+  const hash = (await sha256Hex(`studio:${ip}`)).slice(0, 24);
+  if (!(await store.allow(`ip:studio:${hash}`, PER_IP_HOUR))) return "rate";
+  const daily = Number(env.STUDIO_DAILY_LIMIT) > 0 ? Number(env.STUDIO_DAILY_LIMIT) : DEFAULT_DAILY_LIMIT;
+  if (!(await store.allowToday("studio-ai", daily))) return "daily";
+  return "ok";
+}
+
+async function runModel(env, messages, mode) {
+  const max_tokens = mode === "part" ? 2500 : 7000;
+  const primary = env.STUDIO_MODEL || STUDIO_MODEL;
+  try {
+    return await env.AI.run(primary, { messages, stream: true, max_tokens, temperature: 0.6, reasoning_effort: "none" });
+  } catch (error) {
+    console.error("studio: primary model failed:", String(error?.message || error).slice(0, 200));
+    return env.AI.run(FALLBACK_MODEL, { messages, stream: true, max_tokens: Math.min(max_tokens, 4000), temperature: 0.6 });
+  }
+}
+
+// ---------- the preview frame ----------
+
+export const FRAME_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+
+/** Removes what must never run or load in a design (the frame's CSP blocks it as well). */
+export function stripDesign(html) {
+  return String(html)
+    .replace(/<(script|iframe|object|embed|noscript|template)\b[\s\S]*?<\/\1\s*>/giu, "")
+    .replace(/<\/?(script|iframe|object|embed|noscript|template|link|meta|base)\b[^>]*>/giu, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/giu, "")
+    .replace(/(href|src|action)\s*=\s*("|')\s*javascript:[^"']*\2/giu, '$1="#"');
+}
+
+export function frameHtml(design = "") {
+  return `<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Vorschau · NARLI DIGITAL Website-Studio</title>
+<script src="/assets/website-studio/tailwind-browser-4.3.5.js"></script>
+<script type="module" src="/website-studio-frame.mjs?v=1"></script>
+</head>
+<body>${design ? stripDesign(design) : ""}</body>
+</html>`;
+}
+
+const frameResponse = (design, status = 200) =>
+  new Response(frameHtml(design), {
+    status,
+    headers: {
+      "Content-Type": "text/html; charset=utf-8",
+      "Content-Security-Policy": FRAME_CSP,
+      "X-Content-Type-Options": "nosniff",
+      "Referrer-Policy": "no-referrer",
+      ...NO_STORE,
+    },
+  });
+
+// ---------- requests ----------
+
+const json = (body, status = 200, headers = {}) =>
+  new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...NO_STORE, ...headers } });
+
+async function readJson(request, limit) {
+  if (!(request.headers.get("Content-Type") || "").toLowerCase().startsWith("application/json")) return null;
+  const text = await request.text();
+  if (text.length > limit) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+/** Answers the studio's paths, or null for any other path. */
+export async function handleStudio(request, env, allowedOrigins) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+
+  if (path === "/studio-frame") {
+    if (request.method !== "GET") return new Response(null, { status: 405 });
+    const id = url.searchParams.get("d");
+    const key = url.searchParams.get("k");
+    if (!id) return frameResponse("");
+    if (!DESIGN_ID.test(id) || !isToken(key) || !env.SUPPORT) return frameResponse("<p style=\"padding:2rem;font-family:sans-serif\">Entwurf nicht gefunden.</p>", 404);
+    const design = await desk(env).design(id, key);
+    return design ? frameResponse(design) : frameResponse("<p style=\"padding:2rem;font-family:sans-serif\">Entwurf nicht gefunden oder abgelaufen.</p>", 404);
+  }
+
+  if (path !== "/api/website-studio" && path !== "/api/website-studio/save") return null;
+  if (request.method !== "POST") return json({ error: "method" }, 405, { Allow: "POST" });
+  if (!allowedOrigins.has(request.headers.get("Origin"))) return json({ error: "origin" }, 403);
+  if (!env.SUPPORT) return json({ error: "unavailable" }, 503);
+
+  if (path === "/api/website-studio/save") {
+    const body = await readJson(request, MAX_PAGE_HTML + 2000);
+    const html = typeof body?.html === "string" ? body.html.trim() : "";
+    if (!html || html.length > MAX_PAGE_HTML) return json({ error: "html" }, 422);
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const hash = (await sha256Hex(`studio-save:${ip}`)).slice(0, 24);
+    if (!(await desk(env).allow(`ip:studio-save:${hash}`, 10))) return json({ error: "rate" }, 429);
+    const id = `${Date.now().toString(36)}-${randomHex(6)}`;
+    const key = newToken();
+    await desk(env).saveDesign(id, key, stripDesign(html));
+    return json({ link: `${url.origin}/studio-frame?d=${id}&k=${key}` });
+  }
+
+  if (env.STUDIO_AI_ENABLED !== "true" || !env.AI) return json({ error: "ai_disabled" }, 503);
+  const body = await readJson(request, MAX_PAGE_HTML * 2 + 4000);
+  const { input, error, status } = readStudioRequest(body);
+  if (error) return json({ error }, status);
+  const limit = await withinLimits(request, env);
+  if (limit !== "ok") return json({ error: limit }, 429, { "Retry-After": limit === "daily" ? "3600" : "120" });
+
+  try {
+    const stream = await runModel(env, prompts(input), input.mode);
+    if (!(stream instanceof ReadableStream)) return json({ error: "unavailable" }, 502);
+    return new Response(textStream(stream), {
+      headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", ...NO_STORE },
+    });
+  } catch (err) {
+    console.error("studio: model failed:", String(err?.message || err).slice(0, 200));
+    return json({ error: "unavailable" }, 502);
+  }
+}

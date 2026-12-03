@@ -23,6 +23,7 @@ export class SupportDesk extends DurableObject {
       CREATE TABLE IF NOT EXISTS logins (hash TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, hour INTEGER NOT NULL, count INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS daily_counters (name TEXT PRIMARY KEY, day INTEGER NOT NULL, count INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS designs (id TEXT PRIMARY KEY, key TEXT NOT NULL, html TEXT NOT NULL, created_at INTEGER NOT NULL);
     `);
   }
 
@@ -145,6 +146,19 @@ export class SupportDesk extends DurableObject {
     return true;
   }
 
+  // ---------- Website-Studio designs sent with an offer request (90 days) ----------
+
+  async saveDesign(id, key, html, now = Date.now()) {
+    this.sql.exec("INSERT INTO designs (id, key, html, created_at) VALUES (?, ?, ?, ?)", id, key, html, now);
+    await this.#ensureAlarm();
+    return true;
+  }
+
+  design(id, key) {
+    const row = this.sql.exec("SELECT key, html FROM designs WHERE id = ?", id).toArray()[0];
+    return row && safeEqual(row.key, key) ? row.html : null;
+  }
+
   // ---------- the owner's sign-in (hashes only) ----------
 
   saveLogin(hash, kind, expiresAt) {
@@ -177,6 +191,7 @@ export class SupportDesk extends DurableObject {
     this.sql.exec("DELETE FROM logins WHERE expires_at < ?", now);
     this.sql.exec("DELETE FROM counters WHERE hour < ?", Math.floor(now / HOUR) - 1);
     this.sql.exec("DELETE FROM daily_counters WHERE day < ?", Math.floor(now / DAY) - 1);
+    this.sql.exec("DELETE FROM designs WHERE created_at < ?", now - 90 * DAY);
     return old.length;
   }
 

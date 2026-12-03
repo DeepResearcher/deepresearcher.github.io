@@ -61,7 +61,7 @@ It needs three repository secrets:
 node --test test/*.test.mjs
 ```
 
-## Website-Studio (`/website-entwurf`)
+## Website-Studio (`/website-studio`, landing page `/website-entwurf`)
 
 Works like v0: the visitor describes the business, the AI writes the page as HTML with Tailwind CSS
 classes, the page appears in the preview while it is being written, and the visitor changes it in the
@@ -70,7 +70,8 @@ a new version; the code is visible in the "Code" tab.
 
 | Part | Where |
 |---|---|
-| Studio page | `/website-entwurf.html`, `/website-studio.mjs`, `/website-studio.css` |
+| Studio page (full screen, own page) | `/website-studio.html`, `/website-studio.mjs`, `/website-studio.css`; the offer request is a dialog there |
+| Landing page | `/website-entwurf.html` (hero, steps, business package, FAQ) with "Studio öffnen"; `/website-entwurf.js` |
 | Shared by page and frame | `/website-studio-core.mjs`: cleaning, extracting the HTML, replacing one element |
 | Preview frame | `GET /studio-frame` (this Worker, `src/studio.js`): strict CSP, no inline scripts, Tailwind runs from `/assets/website-studio/tailwind-browser-4.3.5.js` (MIT, self-hosted), `/website-studio-frame.mjs` renders what the page sends by `postMessage` |
 | AI | `POST /api/website-studio` with `{mode: "create", brief}`, `{mode: "edit", html, instruction}` or `{mode: "part", html, page, instruction}`; answers as a plain text stream |

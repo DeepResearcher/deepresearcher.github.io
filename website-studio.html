@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <!-- Fallback for hosts that ignore _headers (e.g. a GitHub Pages mirror); meta CSP can't cover frame-ancestors/report-*. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' https://www.googletagmanager.com https://www.googleadservices.com https://www.google.com; style-src 'self'; img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com https://*.g.doubleclick.net https://*.google.com https://*.google.de https://www.googleadservices.com https://pagead2.googlesyndication.com; font-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://analytics.google.com https://*.g.doubleclick.net https://ad.doubleclick.net https://*.google.com https://*.google.de https://www.googleadservices.com https://pagead2.googlesyndication.com; frame-src 'self' https://www.googletagmanager.com; upgrade-insecure-requests">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,follow">
+  <title>Website-Studio | NARLI DIGITAL</title>
+  <meta name="description" content="Beschreiben Sie Ihr Unternehmen, und eine KI entwirft Ihre Website. Verfeinern Sie sie im Gespräch oder per Klick.">
+  <link rel="canonical" href="https://www.narli-digital.de/website-studio">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/contact-form.css?v=20261113-3">
+  <link rel="stylesheet" href="/cookie-consent.css?v=20261115-1">
+  <link rel="stylesheet" href="/light-theme.css?v=20261126-1">
+  <link rel="stylesheet" href="/support-chat.css?v=20261130-1">
+  <link rel="stylesheet" href="/website-studio.css?v=5">
+  <script type="module" src="/website-studio.mjs?v=3"></script>
+  <script src="/contact-form.js?v=20261204-1" defer></script>
+  <script src="/cookie-consent.js?v=20261115-2" defer></script>
+  <script src="/support-chat.js?v=20261204-1" defer></script>
+</head>
+<body class="studio-app-page" data-chat-inline>
+  <div class="studio studio-app" id="v0-app" data-state="start">
+    <header class="app-bar">
+      <a class="app-brand" href="/" aria-label="NARLI DIGITAL Startseite"><img src="/assets/brand-mark.svg" width="34" height="24" alt=""><span><strong>NARLI</strong> DIGITAL</span></a>
+      <span class="app-title">Website-Studio</span>
+      <nav class="app-actions" aria-label="Studio">
+        <button type="button" class="v0-tool" id="v0-new">Neu beginnen</button>
+        <a class="v0-tool app-link" href="/website-entwurf">So funktioniert es</a>
+        <button type="button" class="v0-tool" data-open-chat>Hilfe</button>
+        <button type="button" class="primary" id="open-package">Angebot anfragen</button>
+      </nav>
+    </header>
+    <main id="main" class="app-main">
+      <div class="v0">
+      <aside class="v0-chat" aria-label="Gespräch mit dem Studio">
+        <div class="v0-chat-head">
+          <strong>Gespräch</strong>
+          <label class="v0-version"><span>Version</span> <select id="v0-versions" disabled aria-label="Version auswählen"></select></label>
+        </div>
+        <ol class="v0-log" id="v0-log" aria-live="polite"></ol>
+        <div class="v0-selection" id="v0-selection" hidden>
+          <span id="v0-selection-label"></span>
+          <button type="button" id="v0-selection-clear" aria-label="Auswahl aufheben">&times;</button>
+        </div>
+        <form class="v0-composer" id="v0-form">
+          <label class="sr-only" for="v0-input">Ihre Nachricht an das Studio</label>
+          <textarea id="v0-input" rows="3" maxlength="1200" placeholder="Beschreiben Sie Ihr Unternehmen: Name, Ort, Angebot, gewünschter Stil …"></textarea>
+          <div class="v0-composer-bar">
+            <div class="v0-chips" id="v0-chips" role="group" aria-label="Vorschläge"></div>
+            <button type="submit" class="v0-send" id="v0-send">Erstellen</button>
+          </div>
+        </form>
+        <p class="v0-privacy">Bitte nur öffentliche Angaben verwenden. <a href="/datenschutz#website-entwurf">Datenschutz</a></p>
+      </aside>
+      <section class="v0-canvas" aria-label="Vorschau Ihrer Website">
+        <div class="v0-toolbar">
+          <div class="v0-tabs" role="tablist" aria-label="Ansicht">
+            <button type="button" role="tab" aria-selected="true" data-tab="preview">Vorschau</button>
+            <button type="button" role="tab" aria-selected="false" data-tab="code">Code</button>
+          </div>
+          <div class="v0-tools">
+            <button type="button" class="v0-tool" id="v0-select" aria-pressed="false">Element auswählen</button>
+            <div class="v0-devices" role="group" aria-label="Gerät">
+              <button type="button" data-device="desktop" aria-pressed="true">Desktop</button>
+              <button type="button" data-device="tablet" aria-pressed="false">Tablet</button>
+              <button type="button" data-device="mobile" aria-pressed="false">Handy</button>
+            </div>
+            <button type="button" class="v0-tool" id="v0-full">Vollbild</button>
+          </div>
+        </div>
+        <div class="v0-stage" id="v0-stage" data-device="desktop">
+          <div class="v0-viewport">
+            <iframe id="v0-frame" src="/studio-frame" sandbox="allow-scripts allow-same-origin" title="Vorschau Ihrer Website"></iframe>
+          </div>
+          <div class="v0-progress" id="v0-progress" hidden role="status"><span class="v0-spinner" aria-hidden="true"></span><span id="v0-progress-text"></span></div>
+        </div>
+        <div class="v0-code" id="v0-code" hidden>
+          <div class="v0-code-bar"><span>HTML mit Tailwind CSS</span><button type="button" class="v0-tool" id="v0-copy">Kopieren</button></div>
+          <pre tabindex="0"><code id="v0-code-text"></code></pre>
+        </div>
+      </section>
+        </div>
+    </main>
+    <p class="draft-note app-note">Alle Texte sind Entwürfe. Vor der Veröffentlichung prüfen und ergänzen wir sie mit Ihnen, zusammen mit Ihren Bildern, Kontaktdaten, Impressum und Datenschutz. <a href="/impressum">Impressum</a> · <a href="/datenschutz#website-entwurf">Datenschutz</a> · <button type="button" class="cookie-settings-link" data-cookie-settings>Cookie-Einstellungen</button></p>
+    <dialog class="package-dialog" id="package-dialog" aria-labelledby="package-title">
+      <section class="package" id="business-paket">
+        <button type="button" class="package-close" data-package-close aria-label="Schließen">&times;</button>
+        <div class="package-heading">
+            <div><h2 id="package-title">Ihr Business-Paket</h2><p>Eine Website, passende Social-Media-Profile und persönliche Betreuung. Wählen Sie, was Sie brauchen.</p></div>
+            <a class="service-link" href="mailto:info@narli-digital.de" data-open-chat>Fragen zum Paket?</a>
+          </div>
+          <fieldset class="package-options">
+            <legend>Leistungen für Ihr Unternehmen</legend>
+            <div class="package-grid">
+              <div class="package-item package-base"><div><strong>Website</strong><span>Im Paket enthalten</span></div><p>Website mit mehreren Seiten, eigener Domain und geschäftlicher E-Mail.</p></div>
+              <label class="package-item"><span class="package-item-title"><input type="checkbox" name="package-option" value="setup" checked><strong>Social Media einrichten</strong></span><span class="package-item-copy">Neue Profile für Ihr Unternehmen einrichten und mit Ihrer Website verknüpfen.</span></label>
+              <label class="package-item"><span class="package-item-title"><input type="checkbox" name="package-option" value="management" checked><strong>Social Media betreuen</strong></span><span class="package-item-copy">Bestehende oder neue Profile pflegen, Beiträge planen und Inhalte abstimmen.</span></label>
+              <label class="package-item"><span class="package-item-title"><input type="checkbox" name="package-option" value="support" checked><strong>Website &amp; Support</strong></span><span class="package-item-copy">Persönliche Hilfe nach dem Start, etwa für technische Fragen und Änderungen.</span></label>
+            </div>
+          </fieldset>
+          <fieldset id="package-channels" class="package-channels">
+            <legend>Gewünschte Kanäle <span>(optional)</span></legend>
+            <label><input type="checkbox" name="package-channel" value="Instagram">Instagram</label>
+            <label><input type="checkbox" name="package-channel" value="Facebook">Facebook</label>
+            <label><input type="checkbox" name="package-channel" value="LinkedIn">LinkedIn</label>
+            <label><input type="checkbox" name="package-channel" value="TikTok">TikTok</label>
+          </fieldset>
+          <div class="request-bar">
+            <p id="request-hint">Erstellen Sie oben einen Entwurf für Ihre Anfrage.</p>
+            <button type="button" class="primary" id="request" aria-describedby="request-hint" disabled>Business-Paket anfragen</button>
+          </div>
+      </section>
+    </dialog>
+  </div>
+  <dialog class="contact-dialog" id="contact-dialog" aria-labelledby="contact-dialog-title">
+    <form class="contact-form" action="/api/contact" method="post" data-kind="website" novalidate>
+      <button class="contact-close" type="button" data-contact-close aria-label="Schließen">&times;</button>
+      <div class="contact-form-body">
+        <span class="contact-kicker">Website anfragen</span>
+        <h2 id="contact-dialog-title">Erzählen Sie uns von Ihrer Website.</h2>
+        <p class="contact-intro">Ein paar Angaben genügen. Wir melden uns mit einem Vorschlag und einem klaren Angebot.</p>
+        <div class="contact-grid">
+          <label class="contact-field"><span>Name</span><input name="name" type="text" autocomplete="name" required maxlength="120"></label>
+          <label class="contact-field"><span>E-Mail</span><input name="email" type="email" autocomplete="email" required maxlength="200"></label>
+          <label class="contact-field"><span>Telefon (optional)</span><input name="phone" type="tel" autocomplete="tel" maxlength="60"></label>
+          <label class="contact-field"><span>Unternehmen (optional)</span><input name="company" type="text" autocomplete="organization" maxlength="160"></label>
+        </div>
+        <fieldset class="contact-types">
+          <legend>Welche Art von Website?</legend>
+          <div class="contact-type-options">
+            <label><input type="radio" name="type" value="static"><span>Visitenkarte oder Landingpage</span></label>
+            <label><input type="radio" name="type" value="dynamic"><span>Shop oder Buchungen</span></label>
+            <label><input type="radio" name="type" value="automation"><span>Mit Automationen</span></label>
+            <label><input type="radio" name="type" value="unsure" checked><span>Weiß ich noch nicht</span></label>
+          </div>
+        </fieldset>
+        <label class="contact-field contact-field-wide"><span>Ihre Nachricht</span><textarea name="message" rows="5" required minlength="10" maxlength="4000" aria-describedby="contact-message-hint"></textarea><small id="contact-message-hint">Was bieten Sie an, was soll die Website können, gibt es schon eine Domain?</small></label>
+        <div class="contact-hp" aria-hidden="true"><label>Website <input name="website" type="text" tabindex="-1" autocomplete="off"></label></div>
+        <p class="contact-privacy"><span>Wir verwenden Ihre Angaben nur, um Ihre Anfrage zu beantworten. Mehr dazu in der</span> <a href="/datenschutz#kontakt">Datenschutzerklärung</a>.</p>
+        <div aria-live="polite">
+          <p class="contact-msg" data-msg="sending" hidden>Wird gesendet …</p>
+          <p class="contact-msg" data-msg="invalid" hidden>Bitte füllen Sie Name, E-Mail-Adresse und Nachricht aus.</p>
+          <p class="contact-msg" data-msg="rate" hidden>Zu viele Anfragen in kurzer Zeit. Bitte versuchen Sie es in einer Minute noch einmal.</p>
+          <p class="contact-msg" data-msg="error" hidden><span>Das hat leider nicht geklappt. Bitte schreiben Sie uns direkt an</span> <a href="mailto:info@narli-digital.de?subject=Website-Anfrage">info@narli-digital.de</a>.</p>
+        </div>
+        <div class="contact-actions"><button class="button button-primary" type="submit">Anfrage senden</button></div>
+      </div>
+      <div class="contact-success" hidden>
+        <div class="contact-success-icon" aria-hidden="true">✓</div>
+        <h2>Vielen Dank!</h2>
+        <p>Ihre Anfrage ist bei uns angekommen. Wir melden uns in Kürze per E-Mail bei Ihnen.</p>
+        <button class="button button-primary" type="button" data-contact-close>Schließen</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

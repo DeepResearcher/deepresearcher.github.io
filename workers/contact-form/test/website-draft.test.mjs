@@ -259,3 +259,20 @@ test("cleans stray marks and cuts long texts at a whole word", () => {
   assert.ok(text.endsWith("…"));
   assert.ok(!text.includes("Gesundt"));
 });
+
+test("drops highlights and about sentences with claims the brief does not back", () => {
+  const brief = "Physiotherapie Bewegt in Berlin. Wir bieten Krankengymnastik und Rückentraining.";
+  const grounded = groundInBrief({
+    name: "Physiotherapie Bewegt", headline: "H", intro: "I", style: "calm", services: ["Krankengymnastik"], sections: ["services"],
+    highlights: [
+      { title: "Erfahrene Therapeuten", description: "Unsere Therapeuten sind gut ausgebildet." },
+      { title: "Zeit für Sie", description: "Wir hören zu und erklären jeden Schritt." },
+      { title: "Moderne Geräte", description: "Wir verwenden moderne Therapiegeräte." },
+    ],
+    about: "Wir sind seit 20 Jahren für Sie da. Bei uns stehen Sie im Mittelpunkt.",
+  }, brief);
+  assert.deepEqual(grounded.highlights.map((card) => card.title), ["Zeit für Sie"]);
+  assert.equal(grounded.about, "Bei uns stehen Sie im Mittelpunkt.");
+  const backed = groundInBrief({ name: "Praxis Nord", headline: "H", intro: "I", style: "calm", services: ["A"], highlights: [{ title: "Zertifiziert", description: "Zertifiziert nach DIN." }] }, "Praxis Nord in Kiel, zertifiziert nach DIN EN ISO 9001.");
+  assert.equal(backed.highlights.length, 1);
+});

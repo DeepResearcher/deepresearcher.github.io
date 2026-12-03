@@ -666,3 +666,5 @@
 .studio .sample-site[data-palette="default"][data-profile="health"] .sample-identity { --identity-paper: #bfe0dc; --identity-ink: #1f4a46; }
 .studio .sample-site[data-palette="default"][data-profile="fitness"] .sample-identity { --identity-paper: #c9d9b8; --identity-ink: #2e4422; }
 .studio .sample-site[data-palette="default"][data-profile="retail"] .sample-identity { --identity-paper: #e9d6b0; --identity-ink: #4d3a17; }
+
+.studio .draft-note { flex-basis: 100%; order: 3; margin: 0; color: var(--muted); font-size: .8125rem; }

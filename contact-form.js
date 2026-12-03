@@ -44,7 +44,7 @@
       dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
       dialog.addEventListener("close", () => trigger?.focus());
 
-      // A draft from the Website-Studio (website-entwurf.mjs): on its own page through an event,
+      // A draft from the Website-Studio (website-studio.mjs): on its own page through an event,
       // from elsewhere through /website-erstellen-lassen?entwurf=1.
       const openWithDraft = () => {
         const draft = takeWebsiteDraft();

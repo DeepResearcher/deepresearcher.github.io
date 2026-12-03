@@ -13,9 +13,11 @@ preview_urls = false
 routes = [
   { pattern = "www.narli-digital.de/api/contact", zone_name = "narli-digital.de" },
   { pattern = "narli-digital.de/api/contact", zone_name = "narli-digital.de" },
-  # With "*": the edit call has "?mode=revise", and a route without it does not match a query string.
-  { pattern = "www.narli-digital.de/api/website-draft*", zone_name = "narli-digital.de" },
-  { pattern = "narli-digital.de/api/website-draft*", zone_name = "narli-digital.de" },
+  # Website-Studio: the AI calls and the preview frame (src/studio.js). With "*": a route without it
+  # does not match a query string.
+  { pattern = "www.narli-digital.de/api/website-studio*", zone_name = "narli-digital.de" },
+  { pattern = "narli-digital.de/api/website-studio*", zone_name = "narli-digital.de" },
+  { pattern = "www.narli-digital.de/studio-frame*", zone_name = "narli-digital.de" },
   # Help chat: the visitors' API, the owner's inbox and its API (src/support-routes.js).
   { pattern = "www.narli-digital.de/api/support*", zone_name = "narli-digital.de" },
   { pattern = "narli-digital.de/api/support*", zone_name = "narli-digital.de" },
@@ -25,12 +27,12 @@ routes = [
 
 [vars]
 CONTACT_FROM = "website@narli-digital.de"
-# Website drafts with Workers AI (src/website-draft.js). Every call has to pass the limits in the
-# SupportDesk Durable Object: 10 per IP address and hour, DRAFT_AI_DAILY_LIMIT for everyone per day.
-# Llama 3.3 70B costs at most about 0.3 cent per call; 60 calls a day stay below about 6 EUR a month.
-# Set DRAFT_AI_ENABLED to "false" to switch the AI off (the studio then uses its templates).
-DRAFT_AI_ENABLED = "true"
-DRAFT_AI_DAILY_LIMIT = "60"
+# Website-Studio with Workers AI (src/studio.js): DeepSeek V4.1 Flash writes the pages (Llama 3.3 70B
+# if it fails). Every call has to pass the limits in the SupportDesk Durable Object: 20 per IP address
+# and hour, STUDIO_DAILY_LIMIT for everyone per day. A call costs at most about 1 cent; 80 calls a
+# day stay below about 15 EUR a month. "false" switches the AI off.
+STUDIO_AI_ENABLED = "true"
+STUDIO_DAILY_LIMIT = "80"
 # Where visitors' replies to our help-chat answers go (forwarded to the inbox by src/inbox.js).
 REPLY_TO = "info@narli-digital.de"
 
@@ -53,7 +55,7 @@ name = "LIMITER"
 namespace_id = "1001"
 simple = { limit = 5, period = 60 }
 
-# Workers AI for the website drafts. (A [[ratelimits]] binding is not used for the drafts: our
+# Workers AI for the Website-Studio. (A [[ratelimits]] binding is not used for the drafts: our
 # wrangler version ignores that table, see README.)
 [ai]
 binding = "AI"

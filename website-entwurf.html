@@ -29,8 +29,8 @@
   <link rel="stylesheet" href="/cookie-consent.css?v=20261115-1">
   <link rel="stylesheet" href="/light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="/support-chat.css?v=20261130-1">
-  <link rel="stylesheet" href="/website-entwurf.css?v=21">
-  <script type="module" src="/website-entwurf.mjs?v=22"></script>
+  <link rel="stylesheet" href="/website-studio.css?v=2">
+  <script type="module" src="/website-studio.mjs?v=1"></script>
   <script src="/contact-form.js?v=20261204-1" defer></script>
   <script src="/cookie-consent.js?v=20261115-2" defer></script>
   <script src="/support-chat.js?v=20261204-1" defer></script>
@@ -71,7 +71,7 @@
         <div class="service-hero-copy">
           <span class="eyebrow">Website-Studio</span>
           <h1>Sehen Sie Ihre neue Website, bevor wir sie bauen.</h1>
-          <p>Beschreiben Sie Ihr Unternehmen in zwei, drei Sätzen. Das Studio erstellt sofort einen Entwurf mit Startseite und Unterseiten. Passen Sie ihn in eigenen Worten an und erhalten Sie dazu ein unverbindliches Angebot. Wir setzen Ihre Website in 3 Tagen um.</p>
+          <p>Beschreiben Sie Ihr Unternehmen in ein paar Sätzen. Eine KI entwirft daraus Ihre Website, und Sie sehen sie live entstehen. Ändern Sie alles im Gespräch oder per Klick auf einen Bereich. Danach erhalten Sie ein unverbindliches Angebot, und wir setzen Ihre Website in 3 Tagen um.</p>
           <div class="hero-actions">
             <a class="button button-primary" href="#studio" data-studio-start>Jetzt Entwurf erstellen</a>
             <a class="button button-secondary" href="#ablauf">So funktioniert es</a>
@@ -81,8 +81,8 @@
           <span>Auf einen Blick</span>
           <ul class="check-list">
             <li>Kostenlos und ohne Anmeldung</li>
-            <li>Entwurf in wenigen Sekunden</li>
-            <li>Änderungen in eigenen Worten</li>
+            <li>Individuelles Design statt Vorlage</li>
+            <li>Ändern im Gespräch oder per Klick</li>
             <li>Unverbindliches Angebot</li>
             <li>Fertige Website in 3 Tagen</li>
           </ul>
@@ -91,155 +91,61 @@
     </section>
 
     <section class="section section-light studio-section" id="studio" aria-labelledby="studio-title">
-      <div class="studio studio-wide">
+      <div class="studio studio-wide" id="v0-app" data-state="start">
         <div class="studio-heading">
-          <h2 id="studio-title">Ihr Entwurf</h2>
-          <p>Beschreiben Sie Ihr Unternehmen oder sehen Sie sich zuerst ein Beispiel an.</p>
+          <h2 id="studio-title">Ihr Website-Studio</h2>
+          <p>Beschreiben Sie Ihr Unternehmen. Die KI entwirft Ihre Seite, Sie verfeinern sie im Gespräch oder per Klick auf einen Bereich.</p>
         </div>
-        <div class="workspace">
-          <section class="brief-panel" aria-label="Website erstellen und bearbeiten">
-            <section class="revision-panel" id="revision-panel" aria-labelledby="revision-title" hidden>
-              <div class="revision-heading">
-                <h2 id="revision-title" tabindex="-1">Entwurf bearbeiten</h2>
-                <button type="button" class="revision-undo" id="revision-undo" disabled>Rückgängig</button>
+        <div class="v0">
+          <aside class="v0-chat" aria-label="Gespräch mit dem Studio">
+            <div class="v0-chat-head">
+              <strong>Gespräch</strong>
+              <label class="v0-version"><span>Version</span> <select id="v0-versions" disabled aria-label="Version auswählen"></select></label>
+            </div>
+            <ol class="v0-log" id="v0-log" aria-live="polite"></ol>
+            <div class="v0-selection" id="v0-selection" hidden>
+              <span id="v0-selection-label"></span>
+              <button type="button" id="v0-selection-clear" aria-label="Auswahl aufheben">&times;</button>
+            </div>
+            <form class="v0-composer" id="v0-form">
+              <label class="sr-only" for="v0-input">Ihre Nachricht an das Studio</label>
+              <textarea id="v0-input" rows="3" maxlength="1200" placeholder="Beschreiben Sie Ihr Unternehmen: Name, Ort, Angebot, gewünschter Stil …"></textarea>
+              <div class="v0-composer-bar">
+                <div class="v0-chips" id="v0-chips" role="group" aria-label="Vorschläge"></div>
+                <button type="submit" class="v0-send" id="v0-send">Erstellen</button>
               </div>
-              <ol class="revision-history" id="revision-history" aria-label="Übernommene Änderungswünsche" hidden></ol>
-              <form id="revision-form">
-                <label for="revision" class="revision-label">Was soll sich ändern?</label>
-                <div class="composer">
-                  <textarea id="revision" name="instruction" required minlength="3" maxlength="600" rows="4" aria-describedby="revision-hint" placeholder="Mach die Website dunkelblau. Füge eine Seite für Referenzen hinzu."></textarea>
-                  <button type="submit" class="primary" id="apply-revision">Änderung anwenden</button>
-                </div>
-                <p class="hint" id="revision-hint">Ändern Sie Überschrift, Farben, Bild oder Unterseiten. Andere Wünsche notieren wir für Ihre Anfrage.</p>
-                <div class="revision-chips" role="group" aria-label="Schnelle Änderungen">
-                  <button type="button" data-command="Überschrift: ">Überschrift ändern</button>
-                  <button type="button" data-command="Mach die Website dunkelblau">Dunkelblau</button>
-                  <button type="button" data-command="Mach die Website grün">Grün</button>
-                  <button type="button" data-command="Füge eine Seite für Referenzen hinzu">Seite Referenzen</button>
-                  <button type="button" data-command="Füge eine FAQ-Seite hinzu">Seite FAQ</button>
-                  <button type="button" data-command="Entferne das Bild">Bild entfernen</button>
-                </div>
-              </form>
-              <section class="revision-wishes" id="revision-wishes" aria-labelledby="revision-wishes-title" hidden>
-                <h3 id="revision-wishes-title">Für Ihre Anfrage notiert</h3>
-                <ul id="revision-wish-list"></ul>
-              </section>
-              <p class="revision-status" id="revision-status" role="status"></p>
-            </section>
-            <details class="brief-controls" id="brief-controls" open>
-              <summary>Grundbriefing und Beispiele</summary>
-              <form id="brief-form">
-                <label id="brief-title" for="brief">Was macht Ihr Unternehmen aus?</label>
-                <p class="hint" id="brief-hint">Nennen Sie Name, Ort und Angebot.</p>
-                <div class="composer">
-                  <textarea id="brief" name="brief" required minlength="15" maxlength="600" rows="5" aria-describedby="brief-hint brief-privacy" placeholder="Wir sind eine kleine Bäckerei in Potsdam und backen Sauerteigbrot und saisonale Kuchen."></textarea>
-                  <button type="submit" class="primary" id="generate">Entwurf erstellen</button>
-                </div>
-                <p class="privacy" id="brief-privacy">Bitte nur öffentliche Angaben verwenden. <a href="/datenschutz#website-entwurf">Datenschutz</a></p>
-              </form>
-              <div class="examples" role="group" aria-label="Beispiele ansehen">
-                <p>Beispiele ansehen</p>
-                <button type="button" data-example="bakery" aria-pressed="true"><img src="/assets/website-draft/bakery.webp" alt="" width="84" height="50">Bäckerei</button>
-                <button type="button" data-example="workshop" aria-pressed="false"><img src="/assets/website-draft/workshop.webp" alt="" width="84" height="50">Schreinerei</button>
-                <button type="button" data-example="studio" aria-pressed="false"><img src="/assets/website-draft/studio.webp" alt="" width="84" height="50">Yogastudio</button>
+            </form>
+            <p class="v0-privacy">Bitte nur öffentliche Angaben verwenden. <a href="/datenschutz#website-entwurf">Datenschutz</a></p>
+          </aside>
+          <section class="v0-canvas" aria-label="Vorschau Ihrer Website">
+            <div class="v0-toolbar">
+              <div class="v0-tabs" role="tablist" aria-label="Ansicht">
+                <button type="button" role="tab" aria-selected="true" data-tab="preview">Vorschau</button>
+                <button type="button" role="tab" aria-selected="false" data-tab="code">Code</button>
               </div>
-            </details>
-            <noscript><p>Aktivieren Sie JavaScript, um einen Entwurf zu erstellen. Sie können auch direkt eine <a href="/website-erstellen-lassen">Website anfragen</a>.</p></noscript>
-          </section>
-
-          <section class="preview-panel" aria-labelledby="preview-title">
-            <div class="preview-toolbar">
-              <div class="preview-heading">
-                <h2 id="preview-title">Vorschau</h2>
-                <p id="status" role="status">Beispielentwurf</p>
-              </div>
-              <div class="preview-tools">
-                <div class="device-switch" role="group" aria-label="Ansicht der Vorschau">
-                  <button type="button" data-device="desktop" aria-label="Desktopvorschau" aria-pressed="true"><span class="device-desktop" aria-hidden="true"></span>Desktop</button>
-                  <button type="button" data-device="mobile" aria-label="Handyvorschau" aria-pressed="false"><span class="device-mobile" aria-hidden="true"></span>Mobil</button>
+              <div class="v0-tools">
+                <button type="button" class="v0-tool" id="v0-select" aria-pressed="false">Element auswählen</button>
+                <div class="v0-devices" role="group" aria-label="Gerät">
+                  <button type="button" data-device="desktop" aria-pressed="true">Desktop</button>
+                  <button type="button" data-device="tablet" aria-pressed="false">Tablet</button>
+                  <button type="button" data-device="mobile" aria-pressed="false">Handy</button>
                 </div>
-                <button type="button" class="full-preview-button" id="open-full-preview" aria-haspopup="dialog">Vollansicht</button>
+                <button type="button" class="v0-tool" id="v0-full">Vollbild</button>
               </div>
             </div>
-            <div class="preview-stage" id="preview-stage">
-              <div class="window" id="preview-window">
-                <div class="window-bar" aria-label="Aktueller Seitenpfad"><span class="window-page" aria-hidden="true"></span><span id="preview-path">/</span></div>
-                <article id="preview" class="sample-site" data-style="warm" data-visual="bakery" aria-label="Website-Vorschau" tabindex="0">
-                  <header class="sample-header">
-                    <a class="sample-brand" href="#vorschau/startseite"><span class="sample-brand-mark" id="sample-brand-mark" aria-hidden="true">M</span><span id="sample-name">Morgenkruste</span></a>
-                    <button class="sample-menu-button" id="sample-menu-button" type="button" aria-controls="sample-nav" aria-expanded="false">Menü<span aria-hidden="true"></span></button>
-                    <nav class="sample-nav" id="sample-nav" aria-label="Menü der Beispielwebsite">
-                      <a href="#vorschau/startseite" aria-current="page">Startseite</a>
-                      <a href="#vorschau/leistungen">Angebot</a>
-                      <span id="sample-extra-links"></span>
-                      <a href="#vorschau/ueber-uns">Über uns</a>
-                      <a href="#vorschau/kontakt">Kontakt</a>
-                    </nav>
-                  </header>
-                  <div id="sample-pages">
-                    <section data-site-page="startseite" aria-labelledby="sample-headline">
-                      <div class="sample-hero">
-                        <div class="sample-copy">
-                          <p class="sample-location" id="sample-location">Potsdam</p>
-                          <h3 id="sample-headline" tabindex="-1">Gutes Brot braucht Zeit.</h3>
-                          <p class="sample-intro" id="sample-intro">Sauerteigbrot, feine Brötchen und saisonale Kuchen aus unserer Bäckerei in Potsdam.</p>
-                          <div class="sample-hero-actions">
-                            <a class="sample-button" id="sample-main-action" href="#vorschau/leistungen">Angebot entdecken</a>
-                            <a class="sample-text-link" id="sample-alt-action" href="#vorschau/kontakt">Kontakt</a>
-                          </div>
-                        </div>
-                        <figure class="sample-media">
-                          <img id="sample-photo" src="/assets/website-draft/bakery.webp" width="1536" height="1024" alt="Sauerteigbrot auf einem Holztisch">
-                          <figcaption>Beispielbild</figcaption>
-                        </figure>
-                        <div class="sample-identity" aria-hidden="true"><span id="sample-identity-mark">M</span></div>
-                      </div>
-                      <div id="sample-home-sections"></div>
-                    </section>
-                    <section data-site-page="leistungen" class="sample-subpage" aria-labelledby="sample-offers-title" hidden>
-                      <h3 id="sample-offers-title" tabindex="-1">Unser Angebot</h3>
-                      <ul class="sample-offer-grid" id="sample-offers"></ul>
-                      <a class="sample-button" href="#vorschau/kontakt">Kontakt aufnehmen</a>
-                    </section>
-                    <div id="sample-extra-pages"></div>
-                    <section data-site-page="ueber-uns" class="sample-subpage" aria-labelledby="sample-about-title" hidden>
-                      <h3 id="sample-about-title" tabindex="-1">Über uns</h3>
-                      <p class="sample-page-text" id="sample-about"></p>
-                      <a class="sample-button" href="#vorschau/leistungen">Unser Angebot entdecken</a>
-                    </section>
-                    <section data-site-page="kontakt" class="sample-subpage sample-contact-page" aria-labelledby="sample-contact-title" hidden>
-                      <div class="sample-contact-copy">
-                        <p class="sample-location" id="sample-contact-location"></p>
-                        <h3 id="sample-contact-title" tabindex="-1">Kontakt</h3>
-                        <p class="sample-page-text" id="sample-contact"></p>
-                      </div>
-                      <form class="sample-form" id="sample-form">
-                        <p>Kontaktformular in der Vorschau</p>
-                        <div class="sample-form-fields">
-                          <label>Name <input type="text" autocomplete="off" required maxlength="120"></label>
-                          <label>E-Mail <input type="email" autocomplete="off" required maxlength="200"></label>
-                          <label>Nachricht <textarea rows="2" required maxlength="500"></textarea></label>
-                        </div>
-                        <button class="sample-button" type="submit" disabled>Formular testen</button>
-                        <p class="sample-form-status" role="status" id="sample-form-status"></p>
-                      </form>
-                    </section>
-                  </div>
-                  <footer class="sample-foot" id="sample-foot"></footer>
-                </article>
+            <div class="v0-stage" id="v0-stage" data-device="desktop">
+              <div class="v0-viewport">
+                <iframe id="v0-frame" src="/studio-frame" sandbox="allow-scripts allow-same-origin" title="Vorschau Ihrer Website"></iframe>
               </div>
+              <div class="v0-progress" id="v0-progress" hidden role="status"><span class="v0-spinner" aria-hidden="true"></span><span id="v0-progress-text"></span></div>
             </div>
-            <div class="preview-footer">
-              <p class="design-readout" id="preview-design" data-style="warm" data-palette="default"><span class="design-swatch" aria-hidden="true"></span><span id="preview-design-label">Warm und einladend</span></p>
-              <p class="draft-note">Alle Texte sind Entwürfe. Vor der Veröffentlichung prüfen und ergänzen wir sie mit Ihnen.</p>
-          <div class="preview-links"><a class="service-link" id="edit-preview" href="#revision-title" hidden>Entwurf bearbeiten</a><a class="service-link" href="#business-paket">Paket zusammenstellen</a></div>
+            <div class="v0-code" id="v0-code" hidden>
+              <div class="v0-code-bar"><span>HTML mit Tailwind CSS</span><button type="button" class="v0-tool" id="v0-copy">Kopieren</button></div>
+              <pre tabindex="0"><code id="v0-code-text"></code></pre>
             </div>
           </section>
         </div>
-        <dialog class="full-preview" id="full-preview" aria-labelledby="full-preview-title">
-    <div class="full-preview-toolbar"><h2 id="full-preview-title">Website-Vorschau</h2><form method="dialog"><button type="submit" class="full-preview-button">Schließen</button></form></div>
-    <div class="full-preview-content" id="full-preview-content"></div>
-  </dialog>
+        <p class="draft-note">Alle Texte sind Entwürfe. Vor der Veröffentlichung prüfen und ergänzen wir sie mit Ihnen, zusammen mit Ihren Bildern, Kontaktdaten, Impressum und Datenschutz.</p>
       </div>
     </section>
 
@@ -251,8 +157,8 @@
           <p>Der Entwurf zeigt Aufbau, Texte und Stil. Den Rest übernehmen wir.</p>
         </div>
         <ol class="process-list">
-          <li><span>Schritt 1</span><h3>Beschreiben</h3><p>Sagen Sie uns in Ihren Worten, was Ihr Unternehmen anbietet und für wen. Das Studio erstellt daraus sofort einen Entwurf.</p></li>
-          <li><span>Schritt 2</span><h3>Anpassen</h3><p>Ändern Sie Überschriften, Farben und Seiten direkt in der Vorschau. Wünsche, die das Studio noch nicht zeigen kann, notieren wir für Sie.</p></li>
+          <li><span>Schritt 1</span><h3>Beschreiben</h3><p>Sagen Sie in Ihren Worten, was Ihr Unternehmen anbietet und für wen. Die KI entwirft daraus Ihre Seite, und Sie sehen sie live entstehen.</p></li>
+          <li><span>Schritt 2</span><h3>Verfeinern</h3><p>Schreiben Sie, was sich ändern soll, oder klicken Sie auf einen Bereich der Seite und beschreiben Sie nur diese Stelle. Jede Version bleibt erhalten.</p></li>
           <li><span>Schritt 3</span><h3>Angebot und Umsetzung</h3><p>Sie erhalten ein unverbindliches Angebot. Nach Ihrer Zusage bauen wir die Website mit Ihren Texten und Bildern und schalten sie in 3 Tagen online.</p></li>
         </ol>
       </div>

@@ -61,6 +61,31 @@ It needs three repository secrets:
 node --test test/*.test.mjs
 ```
 
+## Website drafts (Website-Studio, `/website-entwurf`)
+
+`POST /api/website-draft` calls Llama 3.3 70B through Workers AI and returns validated page content.
+`POST /api/website-draft?mode=revise` accepts the current draft and an instruction, then applies the returned changes to that draft.
+The schema and the brief parser are shared with the browser in `/website-draft-data.mjs` (site root); the
+workflow also runs when that file changes.
+
+**The draft model.** Besides texts and services a draft has an `industry` (bakery, restaurant, salon,
+health, fitness, trade, consulting, retail, general), the order of its home `sections` (services,
+highlights, steps, about, contact, cta), up to three `highlights` and `steps`, and `hours` (only from
+the brief). The AI writes and edits all of them; the studio fills missing ones from its industry
+templates (`website-entwurf.mjs`, `businessProfiles`).
+
+**On, with limits.** `DRAFT_AI_ENABLED = "true"`, `DRAFT_AI_DAILY_LIMIT = "60"`. Llama 3.3 70B costs
+$0.293 per million input and $2.253 per million output tokens
+([pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/)), so a call costs at most
+about 0.3 cent and 60 calls a day stay below about 6 EUR a month; part of it falls into the daily free
+allocation. Set `DRAFT_AI_ENABLED = "false"` to switch it off: the studio then builds drafts from its
+templates, applies the quick changes in the browser and notes any other wish for the request.
+
+Every call must pass two limits counted in the SupportDesk Durable Object: 10 per IP address and hour
+(under a hash of the address) and the daily total. Without the Durable Object the AI does not run.
+The `[[ratelimits]]` table is not used for this: wrangler 4.152 reports it as an unexpected field and
+creates no binding (this also affects `LIMITER` of the request form).
+
 ## 3. Help chat (Hilfe-Chat)
 
 A chat bubble at the bottom right of every page (`support-chat.js`, `support-chat.css` in the site

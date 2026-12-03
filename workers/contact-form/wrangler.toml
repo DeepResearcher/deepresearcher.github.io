@@ -13,6 +13,8 @@ preview_urls = false
 routes = [
   { pattern = "www.narli-digital.de/api/contact", zone_name = "narli-digital.de" },
   { pattern = "narli-digital.de/api/contact", zone_name = "narli-digital.de" },
+  { pattern = "www.narli-digital.de/api/website-draft", zone_name = "narli-digital.de" },
+  { pattern = "narli-digital.de/api/website-draft", zone_name = "narli-digital.de" },
   # Help chat: the visitors' API, the owner's inbox and its API (src/support-routes.js).
   { pattern = "www.narli-digital.de/api/support*", zone_name = "narli-digital.de" },
   { pattern = "narli-digital.de/api/support*", zone_name = "narli-digital.de" },
@@ -22,6 +24,12 @@ routes = [
 
 [vars]
 CONTACT_FROM = "website@narli-digital.de"
+# Website drafts with Workers AI (src/website-draft.js). Every call has to pass the limits in the
+# SupportDesk Durable Object: 10 per IP address and hour, DRAFT_AI_DAILY_LIMIT for everyone per day.
+# Llama 3.3 70B costs at most about 0.3 cent per call; 60 calls a day stay below about 6 EUR a month.
+# Set DRAFT_AI_ENABLED to "false" to switch the AI off (the studio then uses its templates).
+DRAFT_AI_ENABLED = "true"
+DRAFT_AI_DAILY_LIMIT = "60"
 # Where visitors' replies to our help-chat answers go (forwarded to the inbox by src/inbox.js).
 REPLY_TO = "info@narli-digital.de"
 
@@ -43,6 +51,11 @@ name = "MAIL"
 name = "LIMITER"
 namespace_id = "1001"
 simple = { limit = 5, period = 60 }
+
+# Workers AI for the website drafts. (A [[ratelimits]] binding is not used for the drafts: our
+# wrangler version ignores that table, see README.)
+[ai]
+binding = "AI"
 
 # Workers KV "narli-mail-undelivered" (binding UNDELIVERED) keeps mail for info@ that the inbox
 # refused. The deploy workflow creates it if needed and adds the binding here at deploy time.

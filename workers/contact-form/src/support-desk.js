@@ -22,6 +22,7 @@ export class SupportDesk extends DurableObject {
       CREATE INDEX IF NOT EXISTS messages_thread ON messages (thread_id, at);
       CREATE TABLE IF NOT EXISTS logins (hash TEXT PRIMARY KEY, kind TEXT NOT NULL, expires_at INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS counters (name TEXT PRIMARY KEY, hour INTEGER NOT NULL, count INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS daily_counters (name TEXT PRIMARY KEY, day INTEGER NOT NULL, count INTEGER NOT NULL);
     `);
   }
 
@@ -131,6 +132,19 @@ export class SupportDesk extends DurableObject {
     return true;
   }
 
+  /** At most `limit` uses of one kind per day (UTC), e.g. Workers AI calls for website drafts. */
+  allowToday(name, limit, now = Date.now()) {
+    const day = Math.floor(now / DAY);
+    const row = this.sql.exec("SELECT day, count FROM daily_counters WHERE name = ?", name).toArray()[0];
+    const count = row && row.day === day ? row.count : 0;
+    if (count >= limit) return false;
+    this.sql.exec(
+      "INSERT INTO daily_counters (name, day, count) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET day = excluded.day, count = excluded.count",
+      name, day, count + 1,
+    );
+    return true;
+  }
+
   // ---------- the owner's sign-in (hashes only) ----------
 
   saveLogin(hash, kind, expiresAt) {
@@ -162,6 +176,7 @@ export class SupportDesk extends DurableObject {
     for (const { id } of old) this.deleteThread(id);
     this.sql.exec("DELETE FROM logins WHERE expires_at < ?", now);
     this.sql.exec("DELETE FROM counters WHERE hour < ?", Math.floor(now / HOUR) - 1);
+    this.sql.exec("DELETE FROM daily_counters WHERE day < ?", Math.floor(now / DAY) - 1);
     return old.length;
   }
 

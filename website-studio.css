@@ -63,8 +63,9 @@
 .v0-composer:focus-within { border-color: #20bfa9; box-shadow: 0 0 0 3px rgba(76, 215, 195, .18); }
 .v0-composer textarea { display: block; width: 100%; min-height: 70px; max-height: 220px; padding: 4px 4px 8px; border: 0; outline: none; resize: vertical; background: transparent; font-size: .92rem; line-height: 1.5; }
 .v0-composer-bar { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; }
+.v0-chips { flex: 1; }
 .v0-chips { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
-.v0-chips button { padding: 4px 9px; border: 1px solid #bfe7df; border-radius: 999px; background: #fff; color: var(--st-accent-text); font-size: .75rem; font-weight: 700; }
+.v0-chips button { white-space: nowrap; padding: 4px 9px; border: 1px solid #bfe7df; border-radius: 999px; background: #fff; color: var(--st-accent-text); font-size: .75rem; font-weight: 700; }
 .v0-chips button:hover { background: #eef8f6; }
 .studio .v0-send { flex: none; padding: 8px 16px; border: 0; border-radius: 10px; background: var(--st-accent); color: var(--st-accent-ink); font-weight: 800; }
 .studio .v0-send:hover:enabled { background: #63e2d0; }

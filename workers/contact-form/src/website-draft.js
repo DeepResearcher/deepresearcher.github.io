@@ -1,4 +1,4 @@
-import { applyDraftRevision, draftSchema, MAX_BRIEF, MAX_REVISION, MIN_BRIEF, MIN_REVISION, normalizeDraft, revisionSchema } from "../../../website-draft-data.mjs";
+import { applyDraftRevision, draftSchema, MAX_BRIEF, MAX_REVISION, MIN_BRIEF, MIN_REVISION, normalizeDraft, parseWebsiteBrief, revisionSchema } from "../../../website-draft-data.mjs";
 import { desk } from "./desk.js";
 import { sha256Hex } from "./support-core.js";
 
@@ -22,7 +22,8 @@ const INSTRUCTIONS = [
   "Wähle in extraPages bis zu zwei passende Unterseiten. Bevorzuge ausdrücklich gewünschte Seiten vor Vorschlägen. Verwende speisekarte und reservierung für ein Restaurant, wenn sie zum Briefing passen, oder kursplan und probestunde für ein Kursangebot. referenzen, termin und faq sind weitere mögliche Seitentypen. Wenn keine Unterseite sinnvoll ist, verwende [].",
   "Formuliere pro Unterseite eine Überschrift, eine kurze Einleitung und höchstens drei Einträge. Nutze für Speisen, Kurszeiten und Referenzen ausschließlich Angaben aus dem Briefing. Bei fehlenden Angaben bleibt items leer. Reservierung und Termine sind zunächst Anfragen, keine bestätigten Buchungen.",
   "Wähle einen Stil passend zu Briefing und Zielgruppe: warm, clear oder calm. Gib nur Text zurück, kein Markdown, HTML oder Links.",
-  "Erfinde keine Preise, Garantien, Kontaktdaten, Bewertungen, Kundenstimmen, Auszeichnungen, Qualifikationen, Öffnungszeiten oder Zahlen.",
+  "Erfinde keine Preise, Garantien, Kontaktdaten, Bewertungen, Kundenstimmen, Auszeichnungen, Qualifikationen, Öffnungszeiten oder Zahlen. Keine Superlative oder Vergleiche wie die besten, neuesten oder führend.",
+  "Halte dich kurz: Titel höchstens sechs Wörter, jede Beschreibung ein Satz mit höchstens 110 Zeichen.",
 ].join(" ");
 
 const REVISION_INSTRUCTIONS = [
@@ -76,11 +77,35 @@ export async function handleWebsiteDraft(request, env, allowedOrigins, json) {
       max_tokens: 1600,
     });
     const payload = typeof result?.response === "string" ? JSON.parse(result.response) : result?.response;
-    const draft = isRevision ? applyDraftRevision(previous, payload) : normalizeDraft(payload);
+    const draft = isRevision ? applyDraftRevision(previous, payload) : groundInBrief(normalizeDraft(payload), prompt);
     return draft ? json({ draft }) : json({ error: "unavailable" }, 502);
   } catch {
     return json({ error: "unavailable" }, 502);
   }
+}
+
+const comparable = (text) => String(text).toLocaleLowerCase("de").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * Facts only from the brief: a name, place or opening hours the model made up is replaced by what
+ * the brief says (or left out). The home page always ends with a call to action.
+ */
+export function groundInBrief(draft, brief) {
+  if (!draft) return null;
+  const parsed = parseWebsiteBrief(brief);
+  const source = comparable(brief);
+  const inBrief = (text) => comparable(text).split(" ").filter((word) => word.length > 2).every((word) => source.includes(word));
+  const grounded = { ...draft };
+  if (!inBrief(grounded.name)) grounded.name = parsed.name || "Ihr Unternehmen";
+  if (grounded.location && !inBrief(grounded.location)) grounded.location = parsed.location || "";
+  if (parsed.hours) grounded.hours = parsed.hours;
+  else delete grounded.hours;
+  if (Array.isArray(grounded.sections)) {
+    const sections = grounded.sections.filter((kind) => kind !== "cta");
+    if (grounded.hours && !sections.includes("contact")) sections.push("contact");
+    grounded.sections = [...sections, "cta"];
+  }
+  return grounded;
 }
 
 /** "ok", "rate" (this IP address, this hour) or "daily" (all visitors, today). */

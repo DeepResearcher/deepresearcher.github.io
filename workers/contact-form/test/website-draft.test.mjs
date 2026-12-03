@@ -40,7 +40,7 @@ const draft = {
   style: "clear",
 };
 
-function send({ body = JSON.stringify({ brief: "Unsere Schreinerei in Berlin bietet Einbaumöbel und Küchen." }), from = origin, limit = true, enabled = "true", output = draft, revise = false } = {}) {
+function send({ body = JSON.stringify({ brief: "Die Schreinerei Holz & Maß in Berlin bietet Einbaumöbel und Küchen." }), from = origin, limit = true, enabled = "true", output = draft, revise = false } = {}) {
   let calls = 0;
   const env = {
     DRAFT_AI_ENABLED: enabled,
@@ -232,4 +232,30 @@ test("reads the name before the place and opening hours with dots from a brief",
   assert.equal(parsed.location, "Hoppegarten");
   assert.equal(parsed.hours, "Di–Sa 9.00–18.00 Uhr");
   assert.equal(parseShared("Wir sind eine kleine Bäckerei in Potsdam und backen Sauerteigbrot.").name, "kleine Bäckerei");
+});
+
+import { groundInBrief } from "../src/website-draft.js";
+
+test("replaces a made-up name, place or opening hours with what the brief says", () => {
+  const brief = "Physiotherapie Bewegt in Berlin-Mitte. Wir bieten Krankengymnastik und Rückentraining. Öffnungszeiten: Mo–Fr 8.00–19.00 Uhr";
+  const grounded = groundInBrief({ name: "Ludwig", location: "Potsdam", hours: "24/7", headline: "H", intro: "I", style: "calm", services: ["Krankengymnastik"], sections: ["services", "cta", "about"] }, brief);
+  assert.equal(grounded.name, "Physiotherapie Bewegt");
+  assert.equal(grounded.location, "Berlin-Mitte");
+  assert.equal(grounded.hours, "Mo–Fr 8.00–19.00 Uhr");
+  assert.deepEqual(grounded.sections, ["services", "about", "contact", "cta"]);
+  const noHours = groundInBrief({ name: "Physiotherapie Bewegt", hours: "Mo–Fr 9–17 Uhr", sections: ["services"] }, "Physiotherapie Bewegt in Berlin.");
+  assert.equal(Object.hasOwn(noHours, "hours"), false);
+  assert.deepEqual(noHours.sections, ["services", "cta"]);
+});
+
+test("cleans stray marks and cuts long texts at a whole word", () => {
+  const result = normalizeShared({
+    name: "X", headline: "H", intro: "I", style: "clear", services: [">Krankengymnastik", "• Massage"],
+    highlights: [{ title: "Fachkundig", description: "Unser Team steht Ihnen gerne zur Verfügung, um Ihre Fragen zu beantworten und Ihnen zu helfen, die richtigen Entscheidungen für Ihre Gesundheit zu treffen." }],
+  });
+  assert.deepEqual(result.services, ["Krankengymnastik", "Massage"]);
+  const text = result.highlights[0].description;
+  assert.ok(text.length <= 140, text.length);
+  assert.ok(text.endsWith("…"));
+  assert.ok(!text.includes("Gesundt"));
 });

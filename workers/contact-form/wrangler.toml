@@ -13,8 +13,9 @@ preview_urls = false
 routes = [
   { pattern = "www.narli-digital.de/api/contact", zone_name = "narli-digital.de" },
   { pattern = "narli-digital.de/api/contact", zone_name = "narli-digital.de" },
-  { pattern = "www.narli-digital.de/api/website-draft", zone_name = "narli-digital.de" },
-  { pattern = "narli-digital.de/api/website-draft", zone_name = "narli-digital.de" },
+  # With "*": the edit call has "?mode=revise", and a route without it does not match a query string.
+  { pattern = "www.narli-digital.de/api/website-draft*", zone_name = "narli-digital.de" },
+  { pattern = "narli-digital.de/api/website-draft*", zone_name = "narli-digital.de" },
   # Help chat: the visitors' API, the owner's inbox and its API (src/support-routes.js).
   { pattern = "www.narli-digital.de/api/support*", zone_name = "narli-digital.de" },
   { pattern = "narli-digital.de/api/support*", zone_name = "narli-digital.de" },

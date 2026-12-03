@@ -18,6 +18,8 @@ routes = [
   { pattern = "www.narli-digital.de/api/website-studio*", zone_name = "narli-digital.de" },
   { pattern = "narli-digital.de/api/website-studio*", zone_name = "narli-digital.de" },
   { pattern = "www.narli-digital.de/studio-frame*", zone_name = "narli-digital.de" },
+  # Also without www: otherwise Pages answers there with X-Frame-Options: DENY and the preview stays empty.
+  { pattern = "narli-digital.de/studio-frame*", zone_name = "narli-digital.de" },
   # Help chat: the visitors' API, the owner's inbox and its API (src/support-routes.js).
   { pattern = "www.narli-digital.de/api/support*", zone_name = "narli-digital.de" },
   { pattern = "narli-digital.de/api/support*", zone_name = "narli-digital.de" },

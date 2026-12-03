@@ -9,6 +9,7 @@ import { EmailMessage } from "cloudflare:email";
 import { handleIncoming } from "./inbox.js";
 import { buildEmail, looksLikeBot, validate } from "./message.js";
 import { handleSupport } from "./support-routes.js";
+import { handleWebsiteDraft } from "./website-draft.js";
 
 export { SupportDesk } from "./support-desk.js";
 
@@ -23,6 +24,10 @@ const json = (body, status = 200, headers = {}) =>
 
 export default {
   async fetch(request, env, ctx) {
+    if (new URL(request.url).pathname === "/api/website-draft") {
+      return handleWebsiteDraft(request, env, ALLOWED_ORIGINS, json);
+    }
+
     const support = await handleSupport(request, env, ctx);
     if (support) return support;
 

@@ -28,18 +28,57 @@
 
     if (dialog) {
       let trigger = null;
-      document.querySelectorAll("[data-contact-open]").forEach((link) => link.addEventListener("click", (event) => {
-        event.preventDefault();
-        trigger = event.currentTarget;
+      const open = (link) => {
+        trigger = link;
         showForm();
         dialog.showModal();
         startedAt = Date.now();
         firstField.focus();
+      };
+      document.querySelectorAll("[data-contact-open]").forEach((link) => link.addEventListener("click", (event) => {
+        event.preventDefault();
+        open(event.currentTarget);
       }));
       form.querySelectorAll("[data-contact-close]").forEach((button) => button.addEventListener("click", () => dialog.close()));
       // A click on the dimmed backdrop closes the dialog (the form fills the dialog box itself).
       dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
       dialog.addEventListener("close", () => trigger?.focus());
+
+      // A draft from the Website-Studio (website-entwurf.mjs): on its own page through an event,
+      // from elsewhere through /website-erstellen-lassen?entwurf=1.
+      const openWithDraft = () => {
+        const draft = takeWebsiteDraft();
+        if (draft) {
+          form.elements.namedItem("company").value = draft.company.slice(0, 160);
+          form.elements.namedItem("message").value = draft.message.slice(0, 4000);
+          if (draft.businessPackage === true && document.documentElement.lang === "de") {
+            const copy = [
+              [".contact-kicker", "Business-Paket anfragen"],
+              ["#contact-dialog-title", "Ihr Angebot für das Business-Paket"],
+              [".contact-intro", "Ihr Entwurf und Ihre Auswahl sind übernommen. Ergänzen Sie Ihre Kontaktdaten, damit wir uns bei Ihnen melden können."],
+            ];
+            const original = copy.map(([selector, text]) => {
+              const element = form.querySelector(selector);
+              const previous = element.textContent;
+              element.textContent = text;
+              return [element, previous];
+            });
+            form.addEventListener("reset", () => {
+              for (const [element, text] of original) element.textContent = text;
+            }, { once: true });
+          }
+        }
+        open(document.querySelector("[data-contact-open]"));
+      };
+      if (form.dataset.kind === "website") {
+        document.addEventListener("nd:website-draft-request", openWithDraft);
+        const url = new URL(location.href);
+        if (url.searchParams.get("entwurf") === "1") {
+          url.searchParams.delete("entwurf");
+          history.replaceState(history.state, "", url);
+          openWithDraft();
+        }
+      }
     } else {
       // The 3-second bot check counts from the first time someone actually uses the form.
       form.addEventListener("focusin", () => { if (!form.dataset.touched) { form.dataset.touched = "1"; startedAt = Date.now(); } });
@@ -96,5 +135,16 @@
         form.removeAttribute("aria-busy");
       }
     });
+  }
+
+  function takeWebsiteDraft() {
+    try {
+      const saved = sessionStorage.getItem("nd-website-draft");
+      sessionStorage.removeItem("nd-website-draft");
+      const draft = JSON.parse(saved);
+      return typeof draft?.company === "string" && typeof draft?.message === "string" ? draft : null;
+    } catch {
+      return null;
+    }
   }
 })();

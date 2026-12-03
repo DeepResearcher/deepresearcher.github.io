@@ -11,6 +11,7 @@ import {
   answerMail, answerMailParts, cleanLang, cleanSupportEmail, cleanSupportPage, cleanSupportText, gmailComposeUrl,
   isThreadId, isToken, loginMail, maskEmail, newToken, ownerMail, sha256Hex, supportRef, threadState, visitorView,
 } from "./support-core.js";
+import { desk } from "./desk.js";
 
 const SITE_ORIGINS = ["https://www.narli-digital.de", "https://narli-digital.de"];
 const COOKIE = "__Host-nd_chat";
@@ -35,16 +36,6 @@ const allowedOrigin = (request, env) => {
   return SITE_ORIGINS.includes(origin) || (env.DEV_ORIGIN && origin === env.DEV_ORIGIN);
 };
 
-/** The one Durable Object that keeps all conversations, in the EU. */
-function desk(env) {
-  let namespace = env.SUPPORT;
-  try {
-    if (typeof namespace.jurisdiction === "function") namespace = namespace.jurisdiction("eu");
-  } catch {
-    namespace = env.SUPPORT;
-  }
-  return namespace.get(namespace.idFromName("desk"));
-}
 
 async function readJson(request) {
   if (!(request.headers.get("Content-Type") || "").toLowerCase().startsWith("application/json")) return null;

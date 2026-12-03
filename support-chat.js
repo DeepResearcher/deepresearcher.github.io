@@ -100,6 +100,7 @@
   let busy = false;
   let timer = 0;
   let lastKey = "";
+  let opener = null;
 
   // ---------- elements ----------
   const el = (tag, className, text) => {
@@ -111,6 +112,7 @@
 
   const bubble = el("button", "nd-chat-bubble");
   bubble.type = "button";
+  bubble.hidden = document.body.hasAttribute("data-chat-inline");
   bubble.setAttribute("aria-expanded", "false");
   bubble.setAttribute("aria-controls", "nd-chat-panel");
   bubble.setAttribute("aria-label", COPY.open);
@@ -428,8 +430,9 @@
   // ---------- open and close ----------
   const phone = () => window.matchMedia("(max-width: 600px)").matches;
 
-  function openChat() {
+  function openChat(trigger = bubble) {
     if (isOpen) return;
+    opener = trigger;
     isOpen = true;
     if (!openedAt) openedAt = Date.now();
     panel.hidden = false;
@@ -451,7 +454,8 @@
     bubble.setAttribute("aria-label", COPY.open);
     bubbleIcon.innerHTML = ICON_CHAT;
     document.documentElement.classList.remove("nd-chat-lock");
-    bubble.focus();
+    const focusTarget = opener === bubble && bubble.hidden ? document.querySelector("[data-open-chat]") : opener;
+    focusTarget?.focus();
     schedule();
   }
 
@@ -464,7 +468,7 @@
     const trigger = event.target.closest?.("[data-open-chat]");
     if (trigger) {
       event.preventDefault();
-      openChat();
+      openChat(trigger);
     }
   });
 

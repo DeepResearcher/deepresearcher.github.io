@@ -199,8 +199,17 @@ export function findRequestedPage(brief, pattern) {
   return requested;
 }
 
+/**
+ * One line of text, at most maxLength characters. Stray marks a model may put in front (">", "-",
+ * "•", "*") go; text that is too long ends at the last whole word with "…" instead of mid-word.
+ */
 function cleanText(value, maxLength) {
-  return typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, maxLength) : "";
+  if (typeof value !== "string") return "";
+  const text = value.replace(/\s+/g, " ").trim().replace(/^[^\p{L}\p{N}„"'(«]+/u, "");
+  if (text.length <= maxLength) return text;
+  const cut = text.slice(0, maxLength - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > maxLength * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:–-]+$/u, "")}…`;
 }
 
 export function normalizeDraft(value) {

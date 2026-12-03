@@ -1,4 +1,4 @@
-import { applyDraftRevision, EXTRA_PAGE_LABELS, HOME_SECTIONS, INDUSTRIES, findRequestedPage, MAX_BRIEF, MAX_REVISION, MIN_BRIEF, MIN_REVISION, normalizeDraft, normalizeExtraPages, PALETTES, parseWebsiteBrief, STYLES } from "./website-draft-data.mjs?v=10";
+import { applyDraftRevision, EXTRA_PAGE_LABELS, HOME_SECTIONS, INDUSTRIES, findRequestedPage, MAX_BRIEF, MAX_REVISION, MIN_BRIEF, MIN_REVISION, normalizeDraft, normalizeExtraPages, PALETTES, parseWebsiteBrief, STYLES } from "./website-draft-data.mjs?v=11";
 
 const examples = {
   bakery: {
@@ -248,6 +248,7 @@ const revisions = [];
 let current = null;
 let busy = false;
 let activeExample = "bakery";
+let generation = 0;
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -259,25 +260,30 @@ form.addEventListener("submit", async (event) => {
     return;
   }
 
+  // The template draft shows at once; the AI's version (about 20 seconds) replaces it when it arrives.
+  const showDraft = (draft, label) => {
+    const visual = findVisual(`${draft.name} ${draft.services.join(" ")}`);
+    current = { brief, draft: withPages(draft, brief), label, visual };
+    for (const button of exampleButtons) button.setAttribute("aria-pressed", "false");
+    render(current.draft, visual);
+    returnToHome();
+    resetEditing();
+  };
+  const round = ++generation;
+  showDraft(fromTemplate(brief), "Entwurf aus Vorlage");
   setBusy(true);
-  generate.textContent = "Entwurf wird erstellt …";
-  status.textContent = "Ihr Entwurf wird erstellt …";
+  generate.textContent = "KI schreibt …";
+  status.textContent = "Erster Entwurf. Die KI schreibt gerade eine bessere Version (etwa 20 Sekunden) …";
+  showPreviewOnMobile();
 
-  const result = await requestDraft({ brief });
-  const label = result.draft ? "KI-Entwurf" : "Entwurf aus Vorlage";
-  const draft = result.draft || fromTemplate(brief);
-  const visual = findVisual(`${draft.name} ${draft.services.join(" ")}`);
-  current = { brief, draft: withPages(draft, brief), label, visual };
-  status.textContent = result.rateLimited ? "Entwurf aus Vorlage. KI-Kontingent vorübergehend erreicht." : label;
-  for (const button of exampleButtons) button.setAttribute("aria-pressed", "false");
-  render(current.draft, visual);
-  returnToHome();
-  resetEditing();
-
+  const result = await requestDraft({ brief }, "", 45000);
+  if (round !== generation) return; // an example or a newer brief took over meanwhile
+  if (result.draft) showDraft(result.draft, "KI-Entwurf");
+  status.textContent = result.draft ? "KI-Entwurf" : result.rateLimited ? "Entwurf aus Vorlage. Das KI-Kontingent ist für heute erreicht." : "Entwurf aus Vorlage";
   generate.textContent = "Entwurf erstellen";
   setBusy(false);
   saveEditor();
-  if (input.value.trim() === brief && !showPreviewOnMobile()) revisionInput.focus({ preventScroll: true });
+  if (input.value.trim() === brief && !matchMedia("(max-width: 760px)").matches) revisionInput.focus({ preventScroll: true });
 });
 
 revisionForm.addEventListener("submit", async (event) => {
@@ -288,8 +294,8 @@ revisionForm.addEventListener("submit", async (event) => {
   const previous = current;
   const route = selectedRoute();
   setBusy(true);
-  applyRevision.textContent = "Wird angewendet …";
-  revisionStatus.textContent = "Änderung wird vorbereitet …";
+  applyRevision.textContent = "KI arbeitet …";
+  revisionStatus.textContent = "Die KI setzt Ihre Änderung um (etwa 15 Sekunden) …";
 
   const result = await requestDraft({ draft: previous.draft, instruction }, "?mode=revise");
   let draft = result.draft;
@@ -334,13 +340,13 @@ undoRevision.addEventListener("click", () => {
   showPreviewOnMobile();
 });
 
-async function requestDraft(body, query = "") {
+async function requestDraft(body, query = "", timeout = 40000) {
   try {
     const response = await fetch(`/api/website-draft${query}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(25000),
+      signal: AbortSignal.timeout(timeout),
     });
     if (response.ok) return { draft: normalizeDraft((await response.json()).draft) };
     if (response.status === 503) {
@@ -448,6 +454,7 @@ for (const button of exampleButtons) {
   button.addEventListener("click", () => {
     const key = button.dataset.example;
     const example = examples[key];
+    generation += 1;
     activeExample = key;
     current = null;
     input.value = example.brief;

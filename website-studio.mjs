@@ -41,10 +41,10 @@ const startIdeas = [
   ["Yogastudio", "Yogastudio Atemraum in Leipzig mit Hatha-Yoga, Rückenyoga und Meditation. Kursplan und Probestunde wären schön. Ruhig und elegant."],
 ];
 const editIdeas = [
-  "Mach die Farben wärmer",
-  "Füge einen Abschnitt mit Öffnungszeiten und Anfahrt hinzu",
-  "Mach den Hero-Bereich größer und eindrucksvoller",
-  "Schreibe alle Texte kürzer und klarer",
+  ["Wärmere Farben", "Mach die Farben wärmer"],
+  ["Öffnungszeiten & Anfahrt", "Füge einen Abschnitt mit Öffnungszeiten und Anfahrt hinzu"],
+  ["Größerer Hero", "Mach den Hero-Bereich größer und eindrucksvoller"],
+  ["Kürzere Texte", "Schreibe alle Texte kürzer und klarer"],
 ];
 
 let versions = []; // { html, label, own }
@@ -107,7 +107,7 @@ function renderLog() {
 
 function renderChips() {
   const own = versions.some((version) => version.own);
-  const ideas = own ? editIdeas.map((text) => [text, text]) : startIdeas;
+  const ideas = own ? editIdeas : startIdeas;
   chips.replaceChildren(...ideas.map(([label, text]) => {
     const button = document.createElement("button");
     button.type = "button";

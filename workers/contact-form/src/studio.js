@@ -34,7 +34,7 @@ const RULES = [
   "Gestalte modern, hochwertig und abwechslungsreich: großzügiger Weißraum, klare Typografie, eine passende Farbwelt (Tailwind-Farben), abgerundete Karten, dezente Schatten, sinnvolle Abschnitte. Die Seite muss auf dem Handy gut aussehen (responsive Klassen wie md: und lg:).",
   "Aufbau einer Startseite: Kopfzeile mit Name und Navigation (Anker-Links auf die Abschnitte), Hero mit Überschrift, Einleitung und Button, dann passende Abschnitte (z. B. Leistungen, Vorteile, Ablauf, Über uns, Öffnungszeiten und Anfahrt, Kontakt mit einfachem Formular) und eine Fußzeile mit Links Impressum und Datenschutz. Jeder Abschnitt hat eine id.",
   `Bilder: verwende nur diese Adressen, wenn sie passen, sonst Farbflächen, Verläufe oder einfache Inline-SVG-Icons: ${Object.entries(STUDIO_IMAGES).map(([url, text]) => `${url} (${text})`).join("; ")}. Jedes Bild bekommt einen alt-Text.`,
-  "Fakten nur aus der Beschreibung: Erfinde keine Telefonnummern, E-Mail-Adressen, Adressen, Preise, Öffnungszeiten, Kundenstimmen, Bewertungen, Auszeichnungen, Zahlen oder Qualifikationen. Wo solche Angaben fehlen, schreibe einen sichtbaren Platzhalter in eckigen Klammern, z. B. [Telefonnummer] oder [Öffnungszeiten].",
+  "Fakten nur aus der Beschreibung: Erfinde keine Telefonnummern, E-Mail-Adressen, Adressen, Preise, Öffnungszeiten, Kundenstimmen, Bewertungen, Auszeichnungen, Zahlen oder Qualifikationen. Wo solche Angaben fehlen, schreibe einen sichtbaren Platzhalter in eckigen Klammern, z. B. [Telefonnummer] oder [Öffnungszeiten]. Was die Beschreibung nennt (etwa Öffnungszeiten oder Ort), verwendest du überall auf der Seite, nie einen Platzhalter dafür.",
   "Texte: freundlich, konkret, Sie-Form, keine Superlative wie die besten oder führend.",
 ].join("\n");
 

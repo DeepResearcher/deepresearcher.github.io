@@ -23,7 +23,8 @@ const INSTRUCTIONS = [
   "Formuliere pro Unterseite eine Überschrift, eine kurze Einleitung und höchstens drei Einträge. Nutze für Speisen, Kurszeiten und Referenzen ausschließlich Angaben aus dem Briefing. Bei fehlenden Angaben bleibt items leer. Reservierung und Termine sind zunächst Anfragen, keine bestätigten Buchungen.",
   "Wähle einen Stil passend zu Briefing und Zielgruppe: warm, clear oder calm. Gib nur Text zurück, kein Markdown, HTML oder Links.",
   "Erfinde keine Preise, Garantien, Kontaktdaten, Bewertungen, Kundenstimmen, Auszeichnungen, Qualifikationen, Öffnungszeiten oder Zahlen. Keine Superlative oder Vergleiche wie die besten, neuesten oder führend.",
-  "Halte dich kurz: Titel höchstens sechs Wörter, jede Beschreibung ein Satz mit höchstens 110 Zeichen.",
+  "Halte dich kurz: Titel höchstens sechs Wörter, jede Beschreibung ein Satz mit höchstens 110 Zeichen. Die Überschrift ist ein einladender Satz mit drei bis acht Wörtern.",
+  "Behaupte nichts über Ausbildung, Erfahrung, Zertifikate, Geräte oder Ausstattung; beschreibe stattdessen, wie Kunden das Angebot erleben.",
 ].join(" ");
 
 const REVISION_INSTRUCTIONS = [
@@ -90,12 +91,23 @@ const comparable = (text) => String(text).toLocaleLowerCase("de").replace(/[^\p{
  * Facts only from the brief: a name, place or opening hours the model made up is replaced by what
  * the brief says (or left out). The home page always ends with a call to action.
  */
+// Claims the brief does not back: qualifications, experience, equipment, superlatives, numbers.
+const CLAIM = /\b(?:erfahren\w*|langjährig\w*|ausgebildet\w*|zertifiziert\w*|qualifiziert\w*|examiniert\w*|staatlich\w*|spezialist\w*|expert\w*|moderns?te\w*|modern\w* (?:geräte|technik|ausstattung)|neueste\w*|beste\w*|führend\w*|garantiert\w*|preiswert\w*|günstigst\w*|einzigartig\w*|\d+\s*(?:jahre|kunden|%|prozent))/iu;
+
 export function groundInBrief(draft, brief) {
   if (!draft) return null;
   const parsed = parseWebsiteBrief(brief);
   const source = comparable(brief);
   const inBrief = (text) => comparable(text).split(" ").filter((word) => word.length > 2).every((word) => source.includes(word));
   const grounded = { ...draft };
+  const source2 = comparable(brief);
+  const backed = (text) => !CLAIM.test(text) || CLAIM.test(source2);
+  if (Array.isArray(grounded.highlights)) grounded.highlights = grounded.highlights.filter((card) => backed(`${card.title} ${card.description}`));
+  if (grounded.about) {
+    const about = grounded.about.split(/(?<=[.!?])\s+/u).filter(backed).join(" ");
+    if (about) grounded.about = about;
+    else delete grounded.about;
+  }
   if (!inBrief(grounded.name)) grounded.name = parsed.name || "Ihr Unternehmen";
   if (grounded.location && !inBrief(grounded.location)) grounded.location = parsed.location || "";
   if (parsed.hours) grounded.hours = parsed.hours;

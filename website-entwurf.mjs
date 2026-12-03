@@ -299,10 +299,11 @@ revisionForm.addEventListener("submit", async (event) => {
 
   const result = await requestDraft({ draft: previous.draft, instruction }, "?mode=revise");
   let draft = result.draft;
-  if (!draft) {
-    const changes = revisionFromInstruction(previous.draft, instruction);
-    if (Object.keys(changes).length) draft = applyDraftRevision(previous.draft, changes);
-  }
+  // Clear commands (colours, removing or moving sections, pages, "Überschrift: …") are also applied
+  // here, on top of the AI's answer: the model sometimes does only part of a wish.
+  const base = draft || previous.draft;
+  const changes = revisionFromInstruction(withPages(base), instruction);
+  if (Object.keys(changes).length) draft = applyDraftRevision(base, changes) || draft;
   const next = draft && withPages(draft);
 
   if (next && JSON.stringify(normalizeDraft(next)) !== JSON.stringify(normalizeDraft(previous.draft))) {
@@ -890,7 +891,10 @@ function withPages(draft, brief = "") {
 function sectionDefaults(draft, brief = "") {
   const industry = draft.industry || detectIndustry([brief, draft.name, ...draft.services, draft.intro].join(" "));
   const profile = profileOf(industry);
-  const highlights = draft.highlights || profile.highlights(draft);
+  // The AI's highlights (claims are filtered out on the server) are topped up to three from the template.
+  const own = draft.highlights || [];
+  const titles = new Set(own.map((card) => card.title.toLocaleLowerCase("de")));
+  const highlights = [...own, ...profile.highlights(draft).filter((card) => !titles.has(card.title.toLocaleLowerCase("de")))].slice(0, 3);
   const steps = draft.steps || profile.steps?.(draft) || [];
   let base = draft.sections || profile.sections;
   // Opening hours from the brief belong on the home page: they appear in the contact section.
@@ -1107,7 +1111,7 @@ function revisionFromInstruction(draft, instruction) {
     if (/elegant|ruhig|sakin/iu.test(action)) changes.style = "calm";
     if (/modern|minimalistisch|schlicht|professionell|profesyonel/iu.test(action)) changes.style = "clear";
 
-    const remove = /entfern|lösch|streich|weglass|ohne|\bkein(?:e|en)?\b|kaldır|\bsil\b/iu.test(action);
+    const remove = /entfern|lösch|streich|weglass|wegnehm|nimm\b.*\b(?:raus|heraus|weg)\b|herausnehm|ausblend|nicht mehr|ohne|\bkein(?:e|en)?\b|kaldır|\bsil\b/iu.test(action);
     if (/\b(?:bild|foto|vorschaubild)\b|görsel|fotoğraf/iu.test(action)) {
       if (remove) changes.showImage = false;
       else if (/zeig|einblend|wieder|göster|ekle/iu.test(action)) changes.showImage = true;

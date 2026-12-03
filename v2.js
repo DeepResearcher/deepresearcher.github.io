@@ -108,6 +108,9 @@
       "v2.offers.games.title": "Serious Games & Digital Outputs",
       "v2.offers.games.text": "Lernspiele, interaktive Formate und digitale Outputs für Bildung, Forschung und Projekte.",
       "v2.offers.games.link": "Serious Games ansehen",
+      "v2.offers.studio.title": "Neu: Website-Studio",
+      "v2.offers.studio.text": "Beschreiben Sie Ihr Unternehmen und sehen Sie sofort einen Entwurf Ihrer neuen Website. Kostenlos und unverbindlich.",
+      "v2.offers.studio.link": "Entwurf erstellen",
       "v2.services.ai.link": "KI-Produkte entwickeln lassen"
     },
     en: {
@@ -212,6 +215,9 @@
       "v2.offers.games.title": "Serious games & digital outputs",
       "v2.offers.games.text": "Learning games, interactive formats and digital outputs for education, research and projects.",
       "v2.offers.games.link": "See serious games",
+      "v2.offers.studio.title": "New: Website Studio (in German)",
+      "v2.offers.studio.text": "Describe your business and instantly see a draft of your new website. Free and without obligation.",
+      "v2.offers.studio.link": "Create a draft",
       "v2.services.ai.link": "AI product development"
     }
   };

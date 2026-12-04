@@ -35,6 +35,8 @@ function setSelected(element) {
 window.addEventListener("message", (event) => {
   if (event.origin !== location.origin || event.source !== studio) return;
   const message = event.data || {};
+  // The studio page may start after this frame said "ready" (slow script, browser extensions): it asks again.
+  if (message.type === "ping") post({ type: "ready" });
   if (message.type === "render") render(message.html || "", Boolean(message.keepScroll));
   if (message.type === "select-mode") {
     selecting = Boolean(message.on);

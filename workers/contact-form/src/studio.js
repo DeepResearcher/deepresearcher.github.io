@@ -159,7 +159,7 @@ export function frameHtml(design = "") {
 <meta name="robots" content="noindex, nofollow">
 <title>Vorschau · NARLI DIGITAL Website-Studio</title>
 <script src="/assets/website-studio/tailwind-browser-4.3.5.js"></script>
-<script type="module" src="/website-studio-frame.mjs?v=1"></script>
+<script type="module" src="/website-studio-frame.mjs?v=2"></script>
 </head>
 <body>${design ? stripDesign(design) : ""}</body>
 </html>`;

@@ -103,7 +103,8 @@ async function api(path, { method = "GET", body } = {}) {
 
 // ---------- the preview frame ----------
 
-frame.addEventListener("load", () => { frameReady = false; });
+// Either side may be first: the frame says "ready" when its script runs, and answers our "ping". The page to show is
+// kept in `pending` and sent again on every "ready", so a reloaded frame catches up too.
 window.addEventListener("message", (event) => {
   if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
   const message = event.data || {};
@@ -120,6 +121,11 @@ window.addEventListener("message", (event) => {
 });
 
 const toFrame = (message) => frame.contentWindow?.postMessage(message, location.origin);
+frame.addEventListener("load", () => toFrame({ type: "ping" }));
+toFrame({ type: "ping" });
+
+/** While the answer streams in, only up to the last complete tag (no half attributes in the preview). */
+const completeTags = (html) => html.slice(0, html.lastIndexOf(">") + 1);
 
 function showInFrame(html, keepScroll = false) {
   pending = { html, keepScroll };
@@ -348,8 +354,8 @@ form.addEventListener("submit", async (event) => {
         if (mode === "part") {
           const page = replaceElement(base, part.index, html);
           if (page) showInFrame(page, true);
-        } else {
-          showInFrame(html, mode !== "create");
+        } else if (completeTags(html)) {
+          showInFrame(completeTags(html), mode !== "create");
         }
       },
     );

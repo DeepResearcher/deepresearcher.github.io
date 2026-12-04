@@ -17,8 +17,8 @@
   <link rel="stylesheet" href="/cookie-consent.css?v=20261115-1">
   <link rel="stylesheet" href="/light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="/support-chat.css?v=20261130-1">
-  <link rel="stylesheet" href="/website-studio.css?v=6">
-  <script type="module" src="/website-studio.mjs?v=7"></script>
+  <link rel="stylesheet" href="/website-studio.css?v=7">
+  <script type="module" src="/website-studio.mjs?v=8"></script>
   <script src="/contact-form.js?v=20261204-1" defer></script>
   <script src="/cookie-consent.js?v=20261115-2" defer></script>
   <script src="/support-chat.js?v=20261204-1" defer></script>
@@ -29,6 +29,7 @@
       <a class="app-brand" href="/" aria-label="NARLI DIGITAL Startseite"><img src="/assets/brand-mark.svg" width="34" height="24" alt=""><span><strong>NARLI</strong> DIGITAL</span></a>
       <span class="app-title">Website-Studio</span>
       <nav class="app-actions" aria-label="Studio">
+        <button type="button" class="v0-tool" id="v0-account" aria-haspopup="dialog">Projekt speichern</button>
         <button type="button" class="v0-tool" id="v0-new">Neu beginnen</button>
         <a class="v0-tool app-link" href="/website-entwurf">So funktioniert es</a>
         <button type="button" class="v0-tool" data-open-chat>Hilfe</button>
@@ -59,6 +60,7 @@
           <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"></rect><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path></svg>
           <p><strong>Ihre kostenlosen KI-Schritte sind aufgebraucht.</strong> Ihr Entwurf ist gespeichert. Schalten Sie das Studio frei und gestalten Sie weiter, oder lassen Sie uns die Website fertig gestalten.</p>
           <button type="button" class="primary" data-open-package>Website fertigstellen</button>
+          <button type="button" class="link-button" data-open-account>Später weitermachen: Projekt per E-Mail speichern</button>
         </div>
         <p class="v0-meter" id="v0-meter" hidden></p>
         <div class="v0-project" id="v0-project" hidden>
@@ -175,6 +177,25 @@
           <p class="checkout-msg" id="handoff-msg" role="alert" hidden></p>
           <div class="request-bar"><p>Ihr aktueller Entwurf wird mitgeschickt.</p><button type="submit" class="primary" id="handoff-send">Angaben senden</button></div>
         </form>
+      </section>
+    </dialog>
+    <dialog class="package-dialog account-dialog" id="account-dialog" aria-labelledby="account-title">
+      <section class="package">
+        <button type="button" class="package-close" data-account-close aria-label="Schließen">&times;</button>
+        <div class="package-heading"><div><h2 id="account-title">Projekt speichern</h2><p id="account-intro">Mit Ihrer E-Mail-Adresse öffnen Sie Ihre Projekte auf jedem Gerät wieder. Ohne Passwort: Wir schicken Ihnen einen Anmelde-Link.</p></div></div>
+        <div id="account-out">
+          <form id="account-form" class="account-form" novalidate>
+            <label><span>E-Mail</span><input name="email" type="email" autocomplete="email" required maxlength="200" placeholder="name@beispiel.de"></label>
+            <button type="submit" class="primary" id="account-send">Link senden</button>
+          </form>
+          <p class="checkout-msg" id="account-msg" role="alert" hidden></p>
+          <p class="account-note">Haben Sie schon gespeichert oder bestellt? Dann geben Sie dieselbe Adresse ein, um sich anzumelden. Die kostenlosen KI-Schritte ändern sich dadurch nicht. Wir nutzen Ihre Adresse nur für die Anmeldung und Ihre Projekte, nicht für Werbung. <a href="/datenschutz#website-studio-anmeldung" target="_blank">Datenschutz</a></p>
+        </div>
+        <div id="account-in" hidden>
+          <ul class="account-projects" id="account-projects"></ul>
+          <p class="checkout-msg" id="account-in-msg" role="alert" hidden></p>
+          <div class="request-bar"><p>Neue Projekte in diesem Browser speichern wir automatisch unter Ihrer Adresse.</p><button type="button" class="link-button" id="account-logout">Abmelden</button></div>
+        </div>
       </section>
     </dialog>
   </div>

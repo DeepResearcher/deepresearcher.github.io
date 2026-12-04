@@ -132,6 +132,27 @@ latest 50 free trials with the visitor's description and a link to the design. U
 90 days after their last change, so the totals cover about that long. Refunds after a withdrawal are
 made by hand in the Stripe dashboard.
 
+**Saving projects, signing in by e-mail link (`src/studio-account.js`, `src/studio-session.js`).** The free steps
+stay without sign-in. "Projekt speichern" in the studio asks for an e-mail address and sends a one-time link
+(30 minutes) to `/website-studio#anmelden=<token>`; the page confirms it with a POST (so mail scanners that open
+links do not use it up). Confirming saves under the address the project of the browser the link was asked from
+and the one of the browser it is opened in, sets the session cookie `nd_studio_konto` (HttpOnly, Secure,
+SameSite=Lax, `Path=/api/website-studio`, 180 days) and opens the project changed last. While signed in, new
+projects are saved under the address right away; paid projects are also found by the e-mail given at Stripe.
+"Meine Projekte" lists them and opens one on this device; "Abmelden" ends the session and forgets the project in
+this browser. Links and sessions are stored as SHA-256 hashes only (table `studio_logins`), the addresses in
+`studio_owners` (deleted with their free project). At most 3 link e-mails per address and hour, 6 per IP address
+and hour, 200 a day. The e-mail goes to the visitor's address, so it needs Cloudflare Email Sending for
+narli-digital.de (see "E-mails" below); when Cloudflare refuses, the studio says the e-mail could not be sent.
+
+| Path | What it does |
+|---|---|
+| `POST /api/website-studio/login` | `{email}`: sends the sign-in link |
+| `POST /api/website-studio/login/confirm` | `{token}`: signs in, saves and opens the projects |
+| `GET /api/website-studio/account` | `{account: {email, projects} \| null}` (never the projects' keys) |
+| `POST /api/website-studio/account/open` | `{id}`: opens one of the address's projects in this browser |
+| `POST /api/website-studio/logout` | ends the session, deletes both cookies |
+
 **Switching payment on.** The paywall is on only when both secrets exist (and `STUDIO_PAYWALL` is not
 `"false"`); without them the studio works as before, with prices and the offer request but no lock.
 

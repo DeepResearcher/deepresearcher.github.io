@@ -7,7 +7,8 @@ import {
   FREE_PROMPTS, PAID_PROMPTS, PLANS, SOCIAL_START, cleanHandoff, cleanState, encodeForm, orderTotal, parseProjectToken, verifyStripeSignature,
 } from "../src/studio-shop.js";
 import {
-  cleanStudioProjects, createStudioProject, markStudioPaid, saveStudioState, studioProject, studioStats, studioTrials, useStudioPrompt,
+  attachStudioProject, cleanStudioProjects, createStudioProject, markStudioPaid, saveStudioLogin, saveStudioState, studioAccountProjects,
+  studioProject, studioSessionEmail, studioStats, studioTrials, useStudioLink, useStudioPrompt,
 } from "../src/studio-store.js";
 import { fakeDesk } from "./fake-desk.mjs";
 
@@ -341,14 +342,14 @@ test("admin numbers: trials per period, AI steps, used-up free steps, payments; 
   markStudioPaid(sql, c.id, { plan: "diy", social: "", email: "", amount: 3990, checkoutId: "cs", now: now - 20 * day });
   saveStudioState(sql, a.id, a.key, JSON.stringify({ versions: [{ html: "<p>x</p>", label: "Entwurf" }], current: 0, chat: [], brief: "Bäckerei in Potsdam" }), now - 3_600_000);
 
-  assert.deepEqual(studioStats(sql, { free: FREE_PROMPTS, now }), { projects: 4, prompts: 6, locked: 1, paid: 1, day: 1, week: 2, month: 3, keepDays: 90 });
+  assert.deepEqual(studioStats(sql, { free: FREE_PROMPTS, now }), { projects: 4, prompts: 6, locked: 1, paid: 1, saved: 0, day: 1, week: 2, month: 3, keepDays: 90 });
   const trials = studioTrials(sql);
   assert.deepEqual(trials.map((t) => t.id), ["a1b2c3-000000000001", "a1b2c3-000000000002", "a1b2c3-000000000004"]);
   assert.equal(trials[0].brief, "Bäckerei in Potsdam");
   assert.equal(trials[0].versions, 1);
   assert.equal(trials[0].prompts, 3);
   assert.deepEqual([trials[1].brief, trials[1].versions], ["", 0]);
-  assert.deepEqual(studioStats(fakeDesk().sql), { projects: 0, prompts: 0, locked: 0, paid: 0, day: 0, week: 0, month: 0, keepDays: 90 });
+  assert.deepEqual(studioStats(fakeDesk().sql), { projects: 0, prompts: 0, locked: 0, paid: 0, saved: 0, day: 0, week: 0, month: 0, keepDays: 90 });
 
   // the admin page's script (studio-admin.js imports cloudflare: modules, so it is read as text here) still parses
   const source = readFileSync(new URL("../src/studio-admin.js", import.meta.url), "utf8");
@@ -356,4 +357,89 @@ test("admin numbers: trials per period, AI steps, used-up free steps, payments; 
   const script = new Function("return `" + literal + "`;")();
   assert.doesNotThrow(() => new Function(script));
   assert.match(script, /Ücretsiz denemeler/);
+});
+
+test("sign-in by e-mail link: saves the projects, opens them on another device, signs out", async () => {
+  const { call, desk, env, mails } = setup();
+  const mailText = (mail) => Buffer.from(mail.raw.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString();
+  const setCookie = (response, name) => response.headers.getSetCookie().find((c) => c.startsWith(`${name}=`))?.split(";")[0];
+  const accountOf = async (cookie) => (await (await call(request("/api/website-studio/account", { method: "GET", cookie }))).json()).account;
+
+  // Device A: a draft, then "Projekt speichern"
+  const cookieA = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const projectA = parseProjectToken(cookieA.split("=")[1]);
+  assert.equal((await call(request("/api/website-studio/login", { body: { email: "kein-mail" }, cookie: cookieA }))).status, 422);
+  assert.equal((await call(request("/api/website-studio/login", { body: { email: "anna@example.com" }, from: "https://evil.example" }))).status, 403);
+  const asked = await call(request("/api/website-studio/login", { body: { email: " Anna@Example.com " }, cookie: cookieA }));
+  assert.deepEqual(await asked.json(), { ok: true, minutes: 30 });
+  const mail = mails.at(-1);
+  assert.equal(mail.to, "anna@example.com");
+  assert.match(mailText(mail), /gilt 30 Minuten und nur einmal/);
+  const link = mailText(mail).match(/https:\/\/www\.narli-digital\.de\/website-studio#anmelden=([0-9a-f]{48})/)[1];
+  assert.equal(await accountOf(cookieA), null);
+
+  // Device B (no cookies) opens the link: signed in, device A's project opens
+  const confirmed = await call(request("/api/website-studio/login/confirm", { body: { token: link } }));
+  assert.equal(confirmed.status, 200);
+  const session = setCookie(confirmed, "nd_studio_konto");
+  assert.match(confirmed.headers.getSetCookie().find((c) => c.startsWith("nd_studio_konto=")), /Path=\/api\/website-studio; Max-Age=15552000; HttpOnly; Secure; SameSite=Lax; Domain=narli-digital\.de/);
+  assert.equal(setCookie(confirmed, "nd_studio"), cookieA);
+  const data = await confirmed.json();
+  assert.equal(data.account.email, "anna@example.com");
+  assert.deepEqual(data.account.projects.map((p) => [p.id, p.current, p.paid]), [[projectA.id, true, false]]);
+  assert.equal(JSON.stringify(data.account).includes(projectA.key), false);
+  assert.equal(data.project.prompts, 1);
+  assert.equal((await call(request("/api/website-studio/login/confirm", { body: { token: link } }))).status, 410);
+  assert.equal((await call(request("/api/website-studio/login/confirm", { body: { token: "0".repeat(48) } }))).status, 410);
+
+  // Signed in on device C: a new project is saved under the address right away; a paid one ordered with it shows too
+  const cookieC = cookieOf(await call(request("/api/website-studio", { body: create, cookie: session })));
+  const projectC = parseProjectToken(cookieC.split("=")[1]);
+  const cookieD = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const projectD = parseProjectToken(cookieD.split("=")[1]);
+  await desk.stub.markStudioPaid(projectD.id, { plan: "diy", social: "", email: "Anna@example.com", amount: 3990, checkoutId: "cs_d" });
+  const listed = await accountOf(`${session}; ${cookieC}`);
+  assert.deepEqual(listed.projects.map((p) => p.id).sort(), [projectA.id, projectC.id, projectD.id].sort());
+  assert.equal(listed.projects.find((p) => p.current).id, projectC.id);
+  assert.equal(listed.projects.find((p) => p.id === projectD.id).paid, true);
+
+  // Opening another of the address's projects on this device; never one of someone else
+  const open = await call(request("/api/website-studio/account/open", { body: { id: projectD.id }, cookie: `${session}; ${cookieC}` }));
+  assert.equal(open.status, 200);
+  assert.equal(setCookie(open, "nd_studio"), cookieD);
+  assert.equal((await open.json()).project.paid, true);
+  const stranger = cookieOf(await call(request("/api/website-studio", { body: create })));
+  assert.equal((await call(request("/api/website-studio/account/open", { body: { id: parseProjectToken(stranger.split("=")[1]).id }, cookie: session }))).status, 404);
+  assert.equal((await call(request("/api/website-studio/account/open", { body: { id: projectA.id } }))).status, 401);
+  // a project saved under another address stays there
+  assert.equal(await desk.stub.attachStudioProject(projectA.id, "mallory@example.com"), false);
+
+  // Signing out ends the session and forgets the project in this browser
+  const out = await call(request("/api/website-studio/logout", { body: {}, cookie: `${session}; ${cookieD}` }));
+  assert.match(out.headers.getSetCookie().join("\n"), /nd_studio_konto=; Path=\/api\/website-studio; Max-Age=0/);
+  assert.match(out.headers.getSetCookie().join("\n"), /nd_studio=; Path=\/; Max-Age=0/);
+  assert.equal(await accountOf(session), null);
+  assert.equal((await desk.stub.studioStats()).saved, 2);
+
+  // When Cloudflare refuses the e-mail, the visitor is told so
+  env.MAIL = { send: async () => { throw new Error("destination address not verified"); } };
+  assert.deepEqual(await (await call(request("/api/website-studio/login", { body: { email: "bea@example.com" } }))).json(), { error: "mail" });
+});
+
+test("sign-in links and sessions expire; deleted free projects lose their address", async () => {
+  const { sql } = fakeDesk();
+  const now = Date.now();
+  saveStudioLogin(sql, { hash: "h1", kind: "link", email: "a@example.com", expiresAt: now - 1 });
+  saveStudioLogin(sql, { hash: "h2", kind: "session", email: "a@example.com", expiresAt: now + 1000 });
+  assert.equal(useStudioLink(sql, "h1", now), null);
+  assert.equal(studioSessionEmail(sql, "h2", now), "a@example.com");
+  assert.equal(studioSessionEmail(sql, "h2", now + 2000), null);
+  assert.equal(useStudioLink(sql, "h2", now), null);
+  createStudioProject(sql, { id: "a1b2c3-000000000009", key: "9".repeat(48), now: now - 91 * 86_400_000 });
+  assert.equal(attachStudioProject(sql, "a1b2c3-000000000009", "a@example.com", { key: "8".repeat(48) }), false);
+  assert.equal(attachStudioProject(sql, "a1b2c3-000000000009", "a@example.com", { key: "9".repeat(48), now: now - 91 * 86_400_000 }), true);
+  cleanStudioProjects(sql, now + 2000);
+  assert.deepEqual(studioAccountProjects(sql, "a@example.com"), []);
+  assert.equal(sql.exec("SELECT COUNT(*) AS n FROM studio_owners").toArray()[0].n, 0);
+  assert.equal(sql.exec("SELECT COUNT(*) AS n FROM studio_logins").toArray()[0].n, 0);
 });

@@ -185,6 +185,12 @@ export class SupportDesk extends DurableObject {
   studioTrials(limit) { return studio.studioTrials(this.sql, limit); }
   studioOrder(id) { return studio.studioOrder(this.sql, id); }
   setStudioOrderStatus(id, status) { return studio.setStudioOrderStatus(this.sql, id, status); }
+  saveStudioLogin(login) { return studio.saveStudioLogin(this.sql, login); }
+  useStudioLink(hash) { return studio.useStudioLink(this.sql, hash); }
+  studioSessionEmail(hash) { return studio.studioSessionEmail(this.sql, hash); }
+  endStudioSession(hash) { return studio.endStudioSession(this.sql, hash); }
+  attachStudioProject(id, email, options) { return studio.attachStudioProject(this.sql, id, email, options); }
+  studioAccountProjects(email, limit) { return studio.studioAccountProjects(this.sql, email, limit); }
   studioSetting(name) { return studio.studioSetting(this.sql, name); }
   setStudioSetting(name, value) { return studio.setStudioSetting(this.sql, name, value); }
 

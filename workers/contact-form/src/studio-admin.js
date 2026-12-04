@@ -29,8 +29,8 @@ const PAGE = `<!doctype html>
 <meta name="robots" content="noindex, nofollow">
 <title>Website-Studio siparişleri · NARLI DIGITAL</title>
 <link rel="stylesheet" href="/admin/destek/app.css?v=2">
-<link rel="stylesheet" href="/admin/destek/studio.css?v=2">
-<script src="/admin/destek/studio.js?v=2" defer></script>
+<link rel="stylesheet" href="/admin/destek/studio.css?v=3">
+<script src="/admin/destek/studio.js?v=3" defer></script>
 </head>
 <body>
 <header class="top">
@@ -107,7 +107,7 @@ const SCRIPT = `
       el("h2", {}, "Stüdyo kullanımı"),
       el("dl", { class: "tiles" },
         tile("Son 24 saat", s.day), tile("Son 7 gün", s.week), tile("Son 30 gün", s.month), tile("Toplam deneme", s.projects),
-        tile("KI adımı", s.prompts), tile("Ücretsiz hakkı biten", s.locked), tile("Ödeme yapan", s.paid)),
+        tile("KI adımı", s.prompts), tile("Ücretsiz hakkı biten", s.locked), tile("E-postayla kaydeden", s.saved || 0), tile("Ödeme yapan", s.paid)),
       el("p", { class: "note" }, "Bir deneme, ziyaretçinin ilk KI adımıyla başlar. Ödenmemiş denemeler " + s.keepDays + " gün dokunulmazsa silinir."),
       el("button", { type: "button", class: "ghost", onclick: () => { current = null; history.replaceState(null, "", "/admin/destek/studio"); loadList(); } }, "Ücretsiz denemeleri göster"));
   }
@@ -120,6 +120,7 @@ const SCRIPT = `
           el("div", { class: "row" }, el("span", { class: "meta" }, when(t.createdAt) + " · " + t.prompts + " KI adımı" + (t.versions ? " · " + t.versions + " versiyon" : "")),
             t.locked ? el("span", { class: "badge locked" }, "Hakkı bitti") : null),
           el("div", { class: "brief" }, t.brief || "(açıklama kaydedilmemiş)"),
+          t.owner ? el("div", { class: "meta" }, "Kaydettiği e-posta: " + t.owner) : null,
           t.versions ? el("div", { class: "links" }, el("a", { href: "/api/admin/studio/" + encodeURIComponent(t.id) + "/preview", target: "_blank", rel: "noopener" }, "Tasarımı aç")) : null)))
         : el("p", { class: "hint" }, "Henüz ücretsiz deneme yok."));
   }

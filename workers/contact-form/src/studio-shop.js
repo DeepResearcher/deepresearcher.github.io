@@ -11,6 +11,7 @@
 import { desk } from "./desk.js";
 import { isEmail } from "./message.js";
 import { MAX_PAGE_HTML, stripDesign } from "./studio-html.js";
+import { accountEmail } from "./studio-session.js";
 import { OWNER_MAILS_PER_HOUR, SITE_URL, newThreadId, newToken, plainMail, sha256Hex } from "./support-core.js";
 
 /** AI prompts (first draft and changes) before payment, and after it per paid project (fair use). */
@@ -75,13 +76,18 @@ export function projectCookie({ id, key }, host) {
   return `${COOKIE}=${id}.${key}; Path=/; Max-Age=${COOKIE_DAYS * 86400}; HttpOnly; Secure; SameSite=Lax${domain}`;
 }
 
+export function clearProjectCookie(host) {
+  const domain = /(^|\.)narli-digital\.de$/.test(host) ? "; Domain=narli-digital.de" : "";
+  return `${COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax${domain}`;
+}
+
 async function newProject(env) {
   const token = { id: newThreadId(), key: newToken() };
   await desk(env).createStudioProject(token);
   return token;
 }
 
-const isPaidStatus = (status) => status !== "free" && status !== "refunded";
+export const isPaidStatus = (status) => status !== "free" && status !== "refunded";
 
 /**
  * Counts one AI prompt for the visitor's project (made on the first prompt). Returns
@@ -98,6 +104,9 @@ export async function chargePrompt(request, env) {
     token = await newProject(env);
     cookie = projectCookie(token, host);
     used = await desk(env).useStudioPrompt(token.id, token.key, limits);
+    // Signed in: the new project is saved under the address right away.
+    const email = await accountEmail(request, env).catch(() => null);
+    if (email) await desk(env).attachStudioProject(token.id, email, { key: token.key }).catch(() => {});
   }
   if (used.error === "locked") return { error: "locked", status: 402, cookie };
   if (used.error === "paid_limit") return { error: "paid_limit", status: 429, cookie };
@@ -345,7 +354,7 @@ export function cleanState(state) {
   return { versions, current, chat, brief: clean(state.brief, 1200) };
 }
 
-function clientView(project, token, origin, env) {
+export function clientView(project, token, origin, env) {
   const paid = isPaidStatus(project.status);
   const paywall = paywallOn(env);
   return {
@@ -362,9 +371,9 @@ function clientView(project, token, origin, env) {
   };
 }
 
-const offer = (env) => ({ paywall: paywallOn(env), free: FREE_PROMPTS, paidPrompts: PAID_PROMPTS });
+export const offer = (env) => ({ paywall: paywallOn(env), free: FREE_PROMPTS, paidPrompts: PAID_PROMPTS });
 
-async function readBody(request, limit) {
+export async function readBody(request, limit) {
   if (!(request.headers.get("Content-Type") || "").toLowerCase().startsWith("application/json")) return null;
   const text = await request.text();
   if (text.length > limit) return null;
@@ -376,7 +385,7 @@ async function readBody(request, limit) {
   }
 }
 
-async function perIpHour(request, env, scope, limit) {
+export async function perIpHour(request, env, scope, limit) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
   const hash = (await sha256Hex(`${scope}:${ip}`)).slice(0, 24);
   return desk(env).allow(`ip:${scope}:${hash}`, limit);

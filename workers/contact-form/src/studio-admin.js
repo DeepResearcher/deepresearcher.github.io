@@ -1,8 +1,10 @@
-// /admin/destek/studio: the owner's list of paid Website-Studio orders (Turkish, the owner's language).
+// /admin/destek/studio: the owner's list of paid Website-Studio orders, with how much the studio is used and
+// the latest free trials (Turkish, the owner's language).
 // Same sign-in as the help-chat inbox (support-routes.js). The design opens on its own page
 // (/api/admin/studio/<id>/preview) with the preview frame's CSP; the HTML can be downloaded.
 import { desk } from "./desk.js";
 import { FRAME_CSP, frameHtml } from "./studio.js";
+import { FREE_PROMPTS } from "./studio-shop.js";
 import { ORDER_STATUSES } from "./studio-store.js";
 import { signedIn } from "./support-routes.js";
 
@@ -27,8 +29,8 @@ const PAGE = `<!doctype html>
 <meta name="robots" content="noindex, nofollow">
 <title>Website-Studio siparişleri · NARLI DIGITAL</title>
 <link rel="stylesheet" href="/admin/destek/app.css?v=2">
-<link rel="stylesheet" href="/admin/destek/studio.css?v=1">
-<script src="/admin/destek/studio.js?v=1" defer></script>
+<link rel="stylesheet" href="/admin/destek/studio.css?v=2">
+<script src="/admin/destek/studio.js?v=2" defer></script>
 </head>
 <body>
 <header class="top">
@@ -36,8 +38,10 @@ const PAGE = `<!doctype html>
 <nav class="top-links"><a href="/admin/destek">Sohbet kutusu</a></nav>
 </header>
 <main class="inbox">
-<section class="list" aria-label="Siparişler"><p class="hint" id="list-empty">Henüz sipariş yok.</p><ul id="orders"></ul></section>
-<section class="thread" id="order" aria-live="polite"><p class="hint">Soldan bir sipariş seç.</p></section>
+<section class="list" aria-label="Siparişler">
+<div class="stats" id="stats" aria-label="Stüdyo kullanımı"></div>
+<p class="hint" id="list-empty">Henüz sipariş yok.</p><ul id="orders"></ul></section>
+<section class="thread" id="order" aria-live="polite"><p class="hint">Yükleniyor…</p></section>
 </main>
 </body>
 </html>`;
@@ -55,6 +59,17 @@ const CSS = `
 select{font:inherit;padding:8px 10px;border:1px solid #d4dde8;border-radius:10px;background:#fff}
 .badge.paid{background:#ffe9c7;color:#7a4a00}.badge.submitted{background:#ffd9d9;color:#8a1f1f}
 .badge.in_progress{background:#e7eefc;color:#23408e}.badge.published{background:#e3f6f2;color:#087b6d}.badge.refunded{background:#eef3f8;color:#55657a}
+.badge.locked{background:#ffe9c7;color:#7a4a00}
+.stats{padding:12px 12px 4px;border-bottom:1px solid #e6edf3}
+.stats h2{margin:0 0 8px;font-size:14px}
+.tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:0}
+.tiles div{border:1px solid #e6edf3;border-radius:10px;padding:6px 8px}
+.tiles dt{font-size:12px;color:#55657a}.tiles dd{margin:0;font-size:18px;font-weight:700}
+.stats .note{font-size:12px;color:#55657a;margin:8px 0}
+.stats button{width:100%;margin-bottom:8px}
+.trials{list-style:none;margin:0;padding:0}
+.trials li{padding:10px 18px;border-bottom:1px solid #eef3f8;display:grid;gap:4px}
+.trials .brief{font-size:14px;color:#33445a;white-space:pre-wrap;word-break:break-word}
 `;
 
 const SCRIPT = `
@@ -83,9 +98,38 @@ const SCRIPT = `
     return res.json();
   };
 
+  const statsEl = document.getElementById("stats");
+  let trials = [];
+
+  function showStats(s) {
+    const tile = (label, value) => el("div", {}, el("dt", {}, label), el("dd", {}, String(value)));
+    statsEl.replaceChildren(
+      el("h2", {}, "Stüdyo kullanımı"),
+      el("dl", { class: "tiles" },
+        tile("Son 24 saat", s.day), tile("Son 7 gün", s.week), tile("Son 30 gün", s.month), tile("Toplam deneme", s.projects),
+        tile("KI adımı", s.prompts), tile("Ücretsiz hakkı biten", s.locked), tile("Ödeme yapan", s.paid)),
+      el("p", { class: "note" }, "Bir deneme, ziyaretçinin ilk KI adımıyla başlar. Ödenmemiş denemeler " + s.keepDays + " gün dokunulmazsa silinir."),
+      el("button", { type: "button", class: "ghost", onclick: () => { current = null; history.replaceState(null, "", "/admin/destek/studio"); loadList(); } }, "Ücretsiz denemeleri göster"));
+  }
+
+  function showTrials() {
+    orderEl.replaceChildren(
+      el("div", { class: "thread-head" }, el("div", {}, el("h2", {}, "Ücretsiz denemeler"), el("div", { class: "meta" }, "En yeniler üstte, en fazla 50"))),
+      trials.length
+        ? el("ul", { class: "trials" }, ...trials.map((t) => el("li", {},
+          el("div", { class: "row" }, el("span", { class: "meta" }, when(t.createdAt) + " · " + t.prompts + " KI adımı" + (t.versions ? " · " + t.versions + " versiyon" : "")),
+            t.locked ? el("span", { class: "badge locked" }, "Hakkı bitti") : null),
+          el("div", { class: "brief" }, t.brief || "(açıklama kaydedilmemiş)"),
+          t.versions ? el("div", { class: "links" }, el("a", { href: "/api/admin/studio/" + encodeURIComponent(t.id) + "/preview", target: "_blank", rel: "noopener" }, "Tasarımı aç")) : null)))
+        : el("p", { class: "hint" }, "Henüz ücretsiz deneme yok."));
+  }
+
   async function loadList() {
     try {
-      const { orders } = await api("/api/admin/studio");
+      const { orders, stats, trials: latest } = await api("/api/admin/studio");
+      if (stats) showStats(stats);
+      trials = (latest || []).map((t) => ({ ...t, locked: stats && t.prompts >= stats.free }));
+      if (!current) showTrials();
       emptyEl.hidden = orders.length > 0;
       listEl.replaceChildren(...orders.map((o) => el("li", {}, el("button", { type: "button", "aria-current": String(o.id === current), onclick: () => open(o.id) },
         el("div", { class: "row" }, el("span", { class: "who" }, (o.handoff && (o.handoff.company || o.handoff.name)) || o.email || o.id), el("span", {}, when(o.paidAt || o.updatedAt))),
@@ -160,7 +204,12 @@ export async function handleStudioAdmin(request, env) {
   if (!match) return null;
   if (!env.SUPPORT || !(await signedIn(request, env))) return json({ error: "signed_out" }, 401);
   const [, id, preview] = match;
-  if (!id) return request.method === "GET" ? json({ orders: await desk(env).studioOrders() }) : json({ error: "method" }, 405);
+  if (!id) {
+    if (request.method !== "GET") return json({ error: "method" }, 405);
+    const studio = desk(env);
+    const [orders, stats, trials] = await Promise.all([studio.studioOrders(), studio.studioStats({ free: FREE_PROMPTS }), studio.studioTrials(50)]);
+    return json({ orders, stats: { ...stats, free: FREE_PROMPTS }, trials });
+  }
   if (!ORDER_ID.test(id)) return json({ error: "not_found" }, 404);
   const order = await desk(env).studioOrder(id);
   if (!order) return json({ error: "not_found" }, 404);

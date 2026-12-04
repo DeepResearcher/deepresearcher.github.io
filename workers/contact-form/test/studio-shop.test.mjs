@@ -6,7 +6,9 @@ import { handleStudio } from "../src/studio.js";
 import {
   FREE_PROMPTS, PAID_PROMPTS, PLANS, SOCIAL_START, cleanHandoff, cleanState, encodeForm, orderTotal, parseProjectToken, verifyStripeSignature,
 } from "../src/studio-shop.js";
-import { cleanStudioProjects, createStudioProject, markStudioPaid, studioProject } from "../src/studio-store.js";
+import {
+  cleanStudioProjects, createStudioProject, markStudioPaid, saveStudioState, studioProject, studioStats, studioTrials, useStudioPrompt,
+} from "../src/studio-store.js";
 import { fakeDesk } from "./fake-desk.mjs";
 
 const origin = "https://www.narli-digital.de";
@@ -320,4 +322,38 @@ test("free projects are deleted after 90 days, paid ones stay", async () => {
   assert.equal(cleanStudioProjects(sql), 1);
   assert.equal(studioProject(sql, "a1b2c3-000000000001", "1".repeat(48)), null);
   assert.equal(studioProject(sql, "a1b2c3-000000000002", "2".repeat(48)).status, "paid");
+});
+
+test("admin numbers: trials per period, AI steps, used-up free steps, payments; the latest free trials with their brief", async () => {
+  const { sql } = fakeDesk();
+  const now = Date.now();
+  const day = 86_400_000;
+  const make = (n, age, prompts) => {
+    const id = `a1b2c3-00000000000${n}`, key = String(n).repeat(48);
+    createStudioProject(sql, { id, key, now: now - age });
+    for (let i = 0; i < prompts; i++) useStudioPrompt(sql, id, key, { free: FREE_PROMPTS, paid: PAID_PROMPTS, now: now - age });
+    return { id, key };
+  };
+  const a = make(1, 2 * 3_600_000, 3);
+  make(2, 3 * day, 1);
+  const c = make(3, 20 * day, 2);
+  make(4, 60 * day, 0);
+  markStudioPaid(sql, c.id, { plan: "diy", social: "", email: "", amount: 3990, checkoutId: "cs", now: now - 20 * day });
+  saveStudioState(sql, a.id, a.key, JSON.stringify({ versions: [{ html: "<p>x</p>", label: "Entwurf" }], current: 0, chat: [], brief: "Bäckerei in Potsdam" }), now - 3_600_000);
+
+  assert.deepEqual(studioStats(sql, { free: FREE_PROMPTS, now }), { projects: 4, prompts: 6, locked: 1, paid: 1, day: 1, week: 2, month: 3, keepDays: 90 });
+  const trials = studioTrials(sql);
+  assert.deepEqual(trials.map((t) => t.id), ["a1b2c3-000000000001", "a1b2c3-000000000002", "a1b2c3-000000000004"]);
+  assert.equal(trials[0].brief, "Bäckerei in Potsdam");
+  assert.equal(trials[0].versions, 1);
+  assert.equal(trials[0].prompts, 3);
+  assert.deepEqual([trials[1].brief, trials[1].versions], ["", 0]);
+  assert.deepEqual(studioStats(fakeDesk().sql), { projects: 0, prompts: 0, locked: 0, paid: 0, day: 0, week: 0, month: 0, keepDays: 90 });
+
+  // the admin page's script (studio-admin.js imports cloudflare: modules, so it is read as text here) still parses
+  const source = readFileSync(new URL("../src/studio-admin.js", import.meta.url), "utf8");
+  const literal = source.slice(source.indexOf("const SCRIPT = `") + 16, source.indexOf("`;", source.indexOf("const SCRIPT = `")));
+  const script = new Function("return `" + literal + "`;")();
+  assert.doesNotThrow(() => new Function(script));
+  assert.match(script, /Ücretsiz denemeler/);
 });

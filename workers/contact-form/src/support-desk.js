@@ -181,6 +181,8 @@ export class SupportDesk extends DurableObject {
   markStudioCancelling(id) { return studio.markStudioCancelling(this.sql, id); }
   saveStudioHandoff(id, key, handoff) { return studio.saveStudioHandoff(this.sql, id, key, handoff); }
   studioOrders(limit) { return studio.studioOrders(this.sql, limit); }
+  studioStats(options) { return studio.studioStats(this.sql, options); }
+  studioTrials(limit) { return studio.studioTrials(this.sql, limit); }
   studioOrder(id) { return studio.studioOrder(this.sql, id); }
   setStudioOrderStatus(id, status) { return studio.setStudioOrderStatus(this.sql, id, status); }
   studioSetting(name) { return studio.studioSetting(this.sql, name); }

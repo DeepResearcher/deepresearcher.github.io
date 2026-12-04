@@ -25,24 +25,53 @@ const DEFAULT_DAILY_LIMIT = 80;
 const DESIGN_ID = /^[0-9a-z]{6,10}-[0-9a-f]{12}$/;
 const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
 
-/** Images the model may use: our own photos, served from this site. */
+/** Our own photos, served from this site. Each may only appear on pages about what it shows: the words in `fits`
+ *  (German, English, Turkish stems) decide, not the model, so an education site never gets the bread. */
 export const STUDIO_IMAGES = {
-  "/assets/website-draft/bakery.webp": "Sauerteigbrot auf einem Holztisch (Bäckerei, Café, Lebensmittel)",
-  "/assets/website-draft/workshop.webp": "Maßgefertigte Holzschränke in einer Werkstatt (Handwerk, Schreinerei, Innenausbau)",
-  "/assets/website-draft/studio.webp": "Yogamatten in einem hellen Raum (Yoga, Kurse, Wellness, Therapie)",
+  "/assets/website-draft/bakery.webp": {
+    text: "Sauerteigbrot auf einem Holztisch",
+    fits: ["bäck", "backstube", "brot", "brötchen", "konditor", "café", "cafe", "kaffee", "kuchen", "torte", "patisserie", "bakery", "bread", "fırın", "ekmek", "pastane"],
+  },
+  "/assets/website-draft/workshop.webp": {
+    text: "Maßgefertigte Holzschränke in einer Werkstatt",
+    fits: ["schreiner", "tischler", "holz", "möbel", "innenausbau", "zimmerei", "küchenbau", "carpenter", "joiner", "woodwork", "furniture", "marangoz", "mobilya", "ahşap"],
+  },
+  "/assets/website-draft/studio.webp": {
+    text: "Yogamatten in einem hellen Raum",
+    fits: ["yoga", "pilates", "meditation", "achtsamkeit", "wellness", "physio", "krankengymnastik", "rückentraining", "massage", "meditasyon", "fizyoterapi", "masaj"],
+  },
 };
 
-const RULES = [
+const visibleText = (html) => String(html || "").replace(/<[^>]*>/g, " ");
+
+/** The photos that fit the request: the brief, or the instruction and the page's visible text (not its alt texts). */
+export function studioImages(input) {
+  const text = (input.mode === "create" ? input.brief : `${input.instruction} ${visibleText(input.mode === "part" ? input.page : input.html)}`).toLowerCase();
+  return Object.entries(STUDIO_IMAGES)
+    .filter(([, image]) => image.fits.some((word) => text.includes(word)))
+    .map(([url, image]) => [url, image.text]);
+}
+
+function imageRule(images) {
+  return images.length
+    ? `Bilder: Du darfst nur diese Fotos verwenden, und nur dort, wo sie zum Inhalt passen: ${images.map(([url, text]) => `${url} (${text})`).join("; ")}. Andere Bildadressen gibt es nicht. Jedes Bild bekommt einen alt-Text.`
+    : "Bilder: Für dieses Unternehmen gibt es keine passenden Fotos. Verwende keine <img>-Elemente; gestalte stattdessen mit Farbflächen, Verläufen und einfachen Inline-SVG-Icons.";
+}
+
+const RULES_BEFORE_IMAGES = [
   "Du bist ein erfahrener Webdesigner und baust deutschsprachige Websites für kleine Unternehmen mit Tailwind CSS (Version 4, Utility-Klassen).",
   "Antworte ausschließlich mit HTML für den Inhalt des <body>: kein <html>, <head>, <body>, kein Markdown, keine Erklärungen, kein JavaScript, keine Event-Attribute.",
   "Gestalte modern, hochwertig und abwechslungsreich: großzügiger Weißraum, klare Typografie, eine passende Farbwelt (Tailwind-Farben), abgerundete Karten, dezente Schatten, sinnvolle Abschnitte. Die Seite muss auf dem Handy gut aussehen (responsive Klassen wie md: und lg:). In der Kopfzeile darf sich auf dem Handy nichts überlappen: Navigation erst ab md: zeigen, der Button bekommt shrink-0, der Name auf dem Handy eine kleinere Schrift (z. B. text-lg md:text-2xl).",
   "Aufbau einer Startseite: Kopfzeile mit Name und Navigation (Anker-Links auf die Abschnitte), Hero mit Überschrift, Einleitung und Button, dann passende Abschnitte (z. B. Leistungen, Vorteile, Ablauf, Über uns, Öffnungszeiten und Anfahrt, Kontakt mit einfachem Formular) und eine Fußzeile mit Links Impressum und Datenschutz. Jeder Abschnitt hat eine id.",
-  `Bilder: verwende nur diese Adressen, wenn sie passen, sonst Farbflächen, Verläufe oder einfache Inline-SVG-Icons: ${Object.entries(STUDIO_IMAGES).map(([url, text]) => `${url} (${text})`).join("; ")}. Jedes Bild bekommt einen alt-Text.`,
+];
+const RULES_AFTER_IMAGES = [
   "Fakten nur aus der Beschreibung: Erfinde keine Telefonnummern, E-Mail-Adressen, Adressen, Preise, Öffnungszeiten, Kundenstimmen, Bewertungen, Auszeichnungen, Zahlen oder Qualifikationen. Wo solche Angaben fehlen, schreibe einen sichtbaren Platzhalter in eckigen Klammern, z. B. [Telefonnummer] oder [Öffnungszeiten]. Was die Beschreibung nennt (etwa Öffnungszeiten oder Ort), verwendest du überall auf der Seite, nie einen Platzhalter dafür.",
   "Texte: freundlich, konkret, Sie-Form, keine Superlative wie die besten oder führend.",
-].join("\n");
+];
+const rules = (images) => [...RULES_BEFORE_IMAGES, imageRule(images), ...RULES_AFTER_IMAGES].join("\n");
 
-function prompts(input) {
+export function prompts(input, images = studioImages(input)) {
+  const RULES = rules(images);
   if (input.mode === "create") {
     return [
       { role: "system", content: RULES },
@@ -249,7 +278,8 @@ export async function handleStudio(request, env, allowedOrigins, ctx, deps) {
   }
 
   try {
-    const stream = await runModel(env, prompts(input), input.mode);
+    const images = studioImages(input);
+    const stream = await runModel(env, prompts(input, images), input.mode);
     if (!(stream instanceof ReadableStream)) {
       await refund();
       return json({ error: "unavailable" }, 502, cookie);
@@ -258,6 +288,8 @@ export async function handleStudio(request, env, allowedOrigins, ctx, deps) {
       headers: {
         "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", ...NO_STORE, ...cookie,
         ...(charge.left == null ? {} : { "X-Studio-Left": String(charge.left) }),
+        // The photos that may stay on the page; the studio replaces any other <img> by a placeholder.
+        "X-Studio-Images": images.map(([url]) => url).join(" "),
       },
     });
   } catch (err) {

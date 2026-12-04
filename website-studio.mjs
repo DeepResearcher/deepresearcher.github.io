@@ -273,6 +273,8 @@ async function stream(body, onText) {
     throw Object.assign(new Error(error.error || "unavailable"), { code: error.error || "unavailable", status: response.status });
   }
   noteLeft(response.headers.get("X-Studio-Left"));
+  const header = response.headers.get("X-Studio-Images");
+  const images = header === null ? null : new Set(header.split(" ").filter(Boolean));
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let text = "";
@@ -283,12 +285,35 @@ async function stream(body, onText) {
     text += decoder.decode(value, { stream: true });
     if (Date.now() - last > RENDER_EVERY_MS) {
       last = Date.now();
-      onText(text);
+      onText(text, images);
     }
   }
   text += decoder.decode();
-  onText(text);
-  return text;
+  onText(text, images);
+  return { text, images };
+}
+
+/** Our photos only where the server says they fit (X-Studio-Images); any other <img> becomes a visible
+ *  placeholder for the customer's own photo. `allowed` null (an older Worker): the page stays as it is. */
+function keepImages(html, allowed) {
+  if (!allowed || !html) return html;
+  const doc = new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, "text/html");
+  const wrong = [...doc.body.querySelectorAll("img")].filter((img) => {
+    const src = new URL(img.getAttribute("src") || "", location.origin);
+    return src.origin !== location.origin || !allowed.has(src.pathname);
+  });
+  for (const img of wrong) {
+    // One of our photos in the wrong place: its alt text describes that photo, not the wanted one.
+    const ours = new URL(img.getAttribute("src") || "", location.origin).pathname.startsWith("/assets/website-draft/");
+    const alt = ours ? "" : (img.getAttribute("alt") || "").trim();
+    const box = doc.createElement("div");
+    box.className = `${img.getAttribute("class") || ""} flex min-h-48 items-center justify-center rounded-2xl bg-slate-100 p-6 text-center text-sm text-slate-500`.trim();
+    box.setAttribute("role", "img");
+    box.setAttribute("aria-label", alt || "Platz für Ihr Foto");
+    box.textContent = `[Ihr Foto${alt ? `: ${alt}` : ""}]`;
+    img.replaceWith(box);
+  }
+  return wrong.length ? doc.body.innerHTML.trim() : html;
 }
 
 /** After an AI step the server has a project for this visitor and says how many steps are left (with the paywall on). */
@@ -344,24 +369,24 @@ form.addEventListener("submit", async (event) => {
     : "Die KI setzt Ihre Änderung um …");
 
   try {
-    const answer = await stream(
+    const { text: answer, images } = await stream(
       mode === "create" ? { mode, brief: text }
         : mode === "part" ? { mode, html: part.html, page: base, instruction: text }
         : { mode, html: base, instruction: text },
-      (partial) => {
+      (partial, allowed) => {
         const html = extractHtml(partial);
         if (!html) return;
         if (mode === "part") {
           const page = replaceElement(base, part.index, html);
-          if (page) showInFrame(page, true);
+          if (page) showInFrame(keepImages(page, allowed), true);
         } else if (completeTags(html)) {
-          showInFrame(completeTags(html), mode !== "create");
+          showInFrame(keepImages(completeTags(html), allowed), mode !== "create");
         }
       },
     );
     const html = extractHtml(answer);
     const page = mode === "part" ? replaceElement(base, part.index, html) : html;
-    const clean = page ? sanitizeBody(page) : "";
+    const clean = page ? keepImages(sanitizeBody(page), images) : "";
     if (clean.length < 40) throw Object.assign(new Error("empty"), { code: "empty" });
     addVersion(clean, mode === "create" ? "Erster Entwurf" : text.length > 34 ? `${text.slice(0, 33)}…` : text);
     addMessage("studio", doneText(mode));

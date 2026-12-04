@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { eventText, FRAME_CSP, frameHtml, handleStudio, readStudioRequest, stripDesign, textStream } from "../src/studio.js";
+import { eventText, FRAME_CSP, frameHtml, handleStudio, prompts, readStudioRequest, stripDesign, studioImages, textStream } from "../src/studio.js";
 import { extractHtml } from "../../../website-studio-core.mjs";
 import { fakeDesk } from "./fake-desk.mjs";
 
@@ -96,8 +96,27 @@ test("streams the model's answer and counts the call per IP and per day", async 
   assert.equal(seen.model, "@cf/deepseek-ai/deepseek-v4.1-flash-1017");
   assert.equal(seen.options.stream, true);
   assert.match(seen.options.messages[1].content, /Morgenkruste/);
+  assert.match(seen.options.messages[0].content, /\/assets\/website-draft\/bakery\.webp/);
+  assert.doesNotMatch(seen.options.messages[0].content, /workshop\.webp|studio\.webp/);
+  assert.equal(response.headers.get("X-Studio-Images"), "/assets/website-draft/bakery.webp");
   assert.match(desk.calls[0][1], /^ip:studio:[0-9a-f]{24}$/);
   assert.deepEqual(desk.calls[1], ["day", "studio-ai", 50]);
+});
+
+test("photos only where they fit: decided from the brief or the page's text, not from alt texts", () => {
+  const names = (input) => studioImages(input).map(([url]) => url.split("/").pop());
+  assert.deepEqual(names({ mode: "create", brief: "bana bir eğitim sitesi yap, reklam sitesi" }), []);
+  assert.deepEqual(names({ mode: "create", brief: "Nachhilfe Lernwerk in Cottbus: Kurse für Schüler" }), []);
+  assert.deepEqual(names({ mode: "create", brief: "Kfz-Werkstatt Müller in Cottbus" }), []);
+  assert.deepEqual(names({ mode: "create", brief: "Bäckerei Morgenkruste: Sauerteigbrot" }), ["bakery.webp"]);
+  assert.deepEqual(names({ mode: "create", brief: "Tischlerei Holzwerk: Möbel nach Maß" }), ["workshop.webp"]);
+  assert.deepEqual(names({ mode: "create", brief: "Physiotherapie Bewegt, Krankengymnastik" }), ["studio.webp"]);
+  // An education page that already shows the bread: its alt text does not make the bread fit.
+  assert.deepEqual(names({ mode: "edit", html: '<h1>Lernwerk</h1><img src="/assets/website-draft/bakery.webp" alt="Sauerteigbrot">', instruction: "Mach die Farben wärmer" }), []);
+  assert.deepEqual(names({ mode: "part", page: "<h1>Yogastudio Atemraum</h1>", html: "<img>", instruction: "anderes Bild" }), ["studio.webp"]);
+  const rule = (input) => prompts(input)[0].content.split("\n").find((line) => line.startsWith("Bilder"));
+  assert.match(rule({ mode: "create", brief: "Lernwerk Nachhilfe" }), /keine <img>-Elemente/);
+  assert.doesNotMatch(rule({ mode: "create", brief: "Lernwerk Nachhilfe" }), /webp/);
 });
 
 test("falls back to Llama when the first model fails, and refuses without limits or from elsewhere", async () => {

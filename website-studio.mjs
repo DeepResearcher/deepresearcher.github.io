@@ -1,11 +1,20 @@
 // Website-Studio (/website-studio, a page of its own): describe a business, watch the AI build the page, change it by
-// chat or by clicking an element, switch versions, look at the code, request an offer for it.
-// Server: workers/contact-form/src/studio.js. Preview: /studio-frame (website-studio-frame.mjs).
+// chat or by clicking an element, switch versions, look at the code, then finish the website. Three AI steps are free;
+// after that a package unlocks the studio, paid through Stripe: "Selbst gestalten" (39,90 €) or "Wir gestalten für Sie"
+// (89,90 €), each with an optional "Social Media Start" subscription. The work is kept on the server for the visitor's
+// cookie, so it survives the trip to Stripe and can be opened on other devices with the project link once paid.
+// Server: workers/contact-form/src/studio.js and studio-shop.js. Preview: /studio-frame (website-studio-frame.mjs).
 import { describeElement, extractHtml, replaceElement, sanitizeBody } from "/website-studio-core.mjs?v=1";
 
 const STORE = "nd-website-studio-v2";
+const API = "/api/website-studio";
 const MAX_VERSIONS = 12;
 const RENDER_EVERY_MS = 350;
+const SYNC_AFTER_MS = 1500;
+const PLAN_CENTS = { diy: 3990, service: 8990 };
+const PLAN_NAMES = { diy: "Selbst gestalten (39,90 €)", service: "Wir gestalten für Sie (89,90 €)" };
+const SOCIAL_FIRST_CENTS = 4990;
+const SOCIAL_MONTH_CENTS = 2990;
 
 const $ = (selector) => document.querySelector(selector);
 const app = $("#v0-app");
@@ -24,17 +33,28 @@ const progress = $("#v0-progress");
 const progressText = $("#v0-progress-text");
 const code = $("#v0-code");
 const codeText = $("#v0-code-text");
-const request = $("#request");
-const packageDialog = $("#package-dialog");
+const codeLock = $("#v0-code-lock");
+const meter = $("#v0-meter");
+const lockBox = $("#v0-lock");
+const projectBox = $("#v0-project");
+const projectLink = $("#v0-project-link");
 const openPackage = $("#open-package");
-const requestHint = $("#request-hint");
+const packageDialog = $("#package-dialog");
+const checkoutForm = $("#checkout-form");
+const checkoutButton = $("#checkout");
+const checkoutMsg = $("#checkout-msg");
+const consents = $("#plan-consents");
+const planSecure = $("#plan-secure");
+const planTotal = $("#plan-total");
+const planThen = $("#plan-then");
+const request = $("#request");
 const channels = $("#package-channels");
-const packageOptions = new Map(Array.from(document.querySelectorAll('[name="package-option"]'), (field) => [field.value, field]));
-const packageLabels = {
-  setup: "Social-Media-Profile einrichten",
-  management: "Laufende Social-Media-Betreuung",
-  support: "Website-Betreuung und persönlicher Support",
-};
+const handoffDialog = $("#handoff-dialog");
+const handoffForm = $("#handoff-form");
+const handoffIntro = $("#handoff-intro");
+const handoffChannels = $("#handoff-channels");
+const handoffMsg = $("#handoff-msg");
+const handoffSend = $("#handoff-send");
 
 const startIdeas = [
   ["Bäckerei", "Wir sind die Bäckerei Morgenkruste in Potsdam. Wir backen Sauerteigbrot, Brötchen und saisonale Kuchen. Die Seite soll warm und einladend wirken."],
@@ -57,6 +77,29 @@ let busy = false;
 let brief = "";
 let frameReady = false;
 let pending = null;
+let offer = { paywall: false, free: 3, paidPrompts: 200 };
+let project = null; // the server's view of this visitor's project: { status, paid, plan, social, left, email, handoffSent, link }
+let syncTimer = 0;
+
+const hasOwn = () => versions.some((version) => version.own);
+const euro = (cents) => `${(cents / 100).toFixed(2).replace(".", ",")} €`;
+const steps = (count) => `${count} ${count === 1 ? "KI-Schritt" : "KI-Schritte"}`;
+const isLocked = () => offer.paywall && !project?.paid && freeLeft() <= 0;
+function freeLeft() {
+  if (!offer.paywall) return Infinity;
+  return typeof project?.left === "number" ? project.left : offer.free;
+}
+
+async function api(path, { method = "GET", body } = {}) {
+  const response = await fetch(`${API}${path}`, {
+    method,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "same-origin",
+  });
+  const data = await response.json().catch(() => ({}));
+  return { ok: response.ok, status: response.status, data };
+}
 
 // ---------- the preview frame ----------
 
@@ -85,7 +128,7 @@ function showInFrame(html, keepScroll = false) {
 
 // ---------- chat ----------
 
-function addMessage(role, text, extra = "") {
+function addMessage(role, text) {
   chat.push({ role, text });
   renderLog();
   save();
@@ -108,7 +151,7 @@ function renderLog() {
 }
 
 function renderChips() {
-  const own = versions.some((version) => version.own);
+  const own = hasOwn();
   const ideas = own ? editIdeas : startIdeas;
   chips.replaceChildren(...ideas.map(([label, text]) => {
     const button = document.createElement("button");
@@ -146,7 +189,6 @@ function setVersion(index, keepScroll = false) {
   current = index;
   const version = versions[index];
   showInFrame(version.html, keepScroll);
-  codeText.textContent = version.html;
   versionsSelect.replaceChildren(...versions.map((entry, position) => {
     const option = document.createElement("option");
     option.value = String(position);
@@ -155,8 +197,8 @@ function setVersion(index, keepScroll = false) {
   }));
   versionsSelect.value = String(index);
   versionsSelect.disabled = versions.length < 2;
-  app.dataset.state = versions.some((entry) => entry.own) ? "own" : "start";
-  updateRequest();
+  app.dataset.state = hasOwn() ? "own" : "start";
+  updateShop();
   renderChips();
 }
 
@@ -214,15 +256,17 @@ $("#v0-full").addEventListener("click", () => {
 // ---------- talking to the AI ----------
 
 async function stream(body, onText) {
-  const response = await fetch("/api/website-studio", {
+  const response = await fetch(API, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    credentials: "same-origin",
   });
   if (!response.ok || !response.body) {
     const error = await response.json().catch(() => ({}));
     throw Object.assign(new Error(error.error || "unavailable"), { code: error.error || "unavailable", status: response.status });
   }
+  noteLeft(response.headers.get("X-Studio-Left"));
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let text = "";
@@ -241,10 +285,21 @@ async function stream(body, onText) {
   return text;
 }
 
+/** After an AI step the server has a project for this visitor and says how many steps are left (with the paywall on). */
+function noteLeft(header) {
+  project = project || { status: "free", paid: false, plan: null, social: false, left: null, email: "", handoffSent: false, link: null };
+  const left = header === null || header === "" ? null : Number(header);
+  if (Number.isFinite(left)) project.left = left;
+  updateShop();
+}
+
 const errorText = (error) => ({
-  daily: "Das KI-Kontingent für heute ist erreicht. Morgen geht es weiter, oder schreiben Sie uns direkt über „Angebot anfragen“.",
+  daily: "Das kostenlose KI-Kontingent für heute ist erreicht. Morgen geht es weiter, oder Sie schalten das Studio über „Website fertigstellen“ frei.",
   rate: "Sie haben in kurzer Zeit viele Änderungen geschickt. Bitte warten Sie ein paar Minuten.",
-  ai_disabled: "Die KI ist gerade nicht verfügbar. Schreiben Sie uns gern direkt über „Angebot anfragen“.",
+  free_ip: "Von Ihrem Anschluss wurden heute schon viele kostenlose Entwürfe erstellt. Schalten Sie das Studio über „Website fertigstellen“ frei, oder versuchen Sie es morgen wieder.",
+  locked: "Ihre kostenlosen KI-Schritte sind aufgebraucht. Ihr Entwurf bleibt gespeichert: Wählen Sie unter „Website fertigstellen“, wie es weitergeht.",
+  paid_limit: "Sie haben alle KI-Schritte Ihres Pakets genutzt. Schreiben Sie uns über „Hilfe“, wir machen gern mit Ihnen weiter.",
+  ai_disabled: "Die KI ist gerade nicht verfügbar. Schreiben Sie uns gern über „Hilfe“.",
 }[error.code] || "Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.");
 
 function setBusy(on, text = "") {
@@ -255,14 +310,18 @@ function setBusy(on, text = "") {
   progress.hidden = !on;
   progressText.textContent = text;
   app.toggleAttribute("aria-busy", on);
-  updateRequest();
+  updateShop();
 }
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const text = input.value.trim();
   if (busy || text.length < 3) return;
-  const own = versions.some((version) => version.own);
+  if (isLocked()) {
+    openShop();
+    return;
+  }
+  const own = hasOwn();
   if (!own && text.length < 15) {
     addMessage("studio", "Erzählen Sie mir etwas mehr: Wie heißt Ihr Unternehmen, wo sind Sie und was bieten Sie an?");
     return;
@@ -299,18 +358,31 @@ form.addEventListener("submit", async (event) => {
     const clean = page ? sanitizeBody(page) : "";
     if (clean.length < 40) throw Object.assign(new Error("empty"), { code: "empty" });
     addVersion(clean, mode === "create" ? "Erster Entwurf" : text.length > 34 ? `${text.slice(0, 33)}…` : text);
-    addMessage("studio", mode === "create"
-      ? "Ihr erster Entwurf ist fertig. Schreiben Sie mir, was sich ändern soll, oder klicken Sie auf „Element auswählen“ und dann auf einen Bereich der Seite."
-      : "Erledigt. Ältere Versionen finden Sie oben unter „Version“.");
+    addMessage("studio", doneText(mode));
     if (part) clearSelection();
   } catch (error) {
     addMessage("studio", errorText(error));
     if (versions[current]) showInFrame(versions[current].html, true);
     if (!own) input.value = text;
+    if (error.code === "locked") noteLeft("0");
+    if (error.code === "locked" || error.code === "free_ip") {
+      updateShop();
+      setTimeout(openShop, 300);
+    }
   }
   setBusy(false);
-  input.focus();
+  if (!isLocked()) input.focus();
 });
+
+function doneText(mode) {
+  const first = mode === "create"
+    ? "Ihr erster Entwurf ist fertig. Schreiben Sie mir, was sich ändern soll, oder klicken Sie auf „Element auswählen“ und dann auf einen Bereich der Seite."
+    : "Erledigt. Ältere Versionen finden Sie oben unter „Version“.";
+  if (!offer.paywall || project?.paid) return first;
+  const left = freeLeft();
+  if (left <= 0) return `${first} Das war Ihr letzter kostenloser KI-Schritt. Ihr Entwurf bleibt gespeichert; unter „Website fertigstellen“ geht es weiter.`;
+  return `${first} Noch ${left} kostenlose${left === 1 ? "r" : ""} ${left === 1 ? "KI-Schritt" : "KI-Schritte"}.`;
+}
 
 input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
@@ -320,61 +392,181 @@ input.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && selection) clearSelection();
 });
 
-// ---------- offer request ----------
+// ---------- free steps, lock and the project link ----------
 
-function updateRequest() {
-  const own = versions.some((version) => version.own);
-  request.disabled = !own || busy;
-  if (openPackage) openPackage.disabled = busy;
-  requestHint.textContent = own
-    ? "Ihr Entwurf und Ihre Auswahl werden in die unverbindliche Anfrage übernommen."
-    : "Erstellen Sie oben zuerst Ihren Entwurf.";
+function updateShop() {
+  const paid = Boolean(project?.paid);
+  const locked = isLocked();
+  lockBox.hidden = !locked;
+  form.hidden = locked;
+  if (locked && selection) clearSelection();
+
+  const left = freeLeft();
+  meter.hidden = !offer.paywall || locked;
+  meter.textContent = paid ? `Studio freigeschaltet · noch ${steps(left)}`
+    : !project || left >= offer.free ? `${offer.free} kostenlose KI-Schritte: Ihr erster Entwurf und ${offer.free - 1} Änderungen.`
+    : `Noch ${left} von ${offer.free} kostenlosen KI-Schritten.`;
+  meter.classList.toggle("is-low", !paid && left === 1);
+
+  const codeLocked = offer.paywall && !paid;
+  codeLock.hidden = !codeLocked;
+  code.classList.toggle("is-locked", codeLocked);
+  codeText.textContent = codeLocked ? "" : versions[current]?.html || "";
+
+  projectBox.hidden = !project?.link;
+  projectLink.value = project?.link || "";
+
+  openPackage.disabled = busy;
+  openPackage.textContent = !paid ? "Website fertigstellen"
+    : project.handoffSent ? "Angaben ergänzen"
+    : project.plan === "service" ? "Angaben senden"
+    : "Veröffentlichen lassen";
+  updatePlan();
 }
 
-function updateChannels() {
-  channels.disabled = !packageOptions.get("setup").checked && !packageOptions.get("management").checked;
-  channels.hidden = channels.disabled;
-}
-for (const field of packageOptions.values()) field.addEventListener("change", () => { updateChannels(); save(); });
-channels.addEventListener("change", save);
+$("#v0-project-copy").addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(projectLink.value);
+    $("#v0-project-copy").textContent = "Kopiert";
+    setTimeout(() => { $("#v0-project-copy").textContent = "Kopieren"; }, 1600);
+  } catch {
+    projectLink.select();
+  }
+});
 
+/** "Website fertigstellen": the packages before payment, the details form after it. */
+function openShop() {
+  if (project?.paid) return openHandoff();
+  if (!packageDialog.open) {
+    showMessage(checkoutMsg, "");
+    updatePlan();
+    packageDialog.showModal();
+  }
+}
+
+openPackage.addEventListener("click", openShop);
+for (const button of document.querySelectorAll("[data-open-package]")) button.addEventListener("click", openShop);
+for (const button of document.querySelectorAll("[data-package-close]")) button.addEventListener("click", () => packageDialog.close());
+for (const button of document.querySelectorAll("[data-handoff-close]")) button.addEventListener("click", () => handoffDialog.close());
+for (const dialog of [packageDialog, handoffDialog]) {
+  dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
+}
+
+function showMessage(box, text, good = false) {
+  box.hidden = !text;
+  box.textContent = text;
+  box.classList.toggle("is-good", good);
+}
+
+// ---------- packages and payment ----------
+
+function chosenPlan() {
+  return PLAN_CENTS[checkoutForm.elements.plan.value] ? checkoutForm.elements.plan.value : "diy";
+}
+
+function updatePlan() {
+  const plan = chosenPlan();
+  const social = checkoutForm.elements.social.checked;
+  planTotal.textContent = euro(PLAN_CENTS[plan] + (social ? SOCIAL_FIRST_CENTS : 0));
+  planThen.textContent = social ? `danach ${euro(SOCIAL_MONTH_CENTS)} im Monat für Social Media, monatlich kündbar` : "einmalig";
+  channels.disabled = !social;
+  channels.hidden = !social;
+  const pay = offer.paywall;
+  consents.hidden = !pay;
+  planSecure.hidden = !pay;
+  checkoutButton.hidden = !pay;
+  checkoutButton.disabled = busy;
+  request.className = pay ? "link-button" : "primary";
+  request.textContent = pay ? "Lieber ein individuelles Angebot anfragen" : "Unverbindlich anfragen";
+  request.disabled = busy;
+}
+
+checkoutForm.addEventListener("change", () => {
+  updatePlan();
+  save();
+});
+
+const checkoutError = (code) => ({
+  consent: "Bitte bestätigen Sie beide Punkte, damit wir mit Ihrer Website starten können.",
+  rate: "Zu viele Versuche in kurzer Zeit. Bitte warten Sie ein paar Minuten.",
+  payment_off: "Die Online-Zahlung ist gerade nicht verfügbar. Fragen Sie gern unverbindlich ein Angebot an.",
+}[code] || "Die Zahlungsseite konnte nicht geöffnet werden. Bitte versuchen Sie es noch einmal oder schreiben Sie uns über „Fragen?“.");
+
+checkoutForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!offer.paywall || busy || checkoutButton.disabled) return;
+  const fields = checkoutForm.elements;
+  if (!fields.terms.checked || !fields.start.checked) {
+    showMessage(checkoutMsg, checkoutError("consent"));
+    return;
+  }
+  showMessage(checkoutMsg, "");
+  checkoutButton.disabled = true;
+  checkoutButton.textContent = "Weiter zur Zahlung …";
+  try {
+    await syncNow();
+    const { ok, data } = await api("/checkout", {
+      method: "POST",
+      body: { plan: chosenPlan(), social: fields.social.checked, terms: true, start: true },
+    });
+    if (ok && typeof data.url === "string" && /^https?:\/\//.test(data.url)) {
+      save();
+      location.assign(data.url);
+      return;
+    }
+    if (data.error === "paid") {
+      await loadProject();
+      packageDialog.close();
+      openShop();
+    } else {
+      showMessage(checkoutMsg, checkoutError(data.error));
+    }
+  } catch {
+    showMessage(checkoutMsg, checkoutError("network"));
+  }
+  checkoutButton.disabled = false;
+  checkoutButton.textContent = "Zahlungspflichtig bestellen";
+});
+
+// A free, non-binding request instead of paying online (and the only way while online payment is off).
 request.addEventListener("click", async () => {
   if (request.disabled) return;
   request.disabled = true;
   const original = request.textContent;
   request.textContent = "Entwurf wird gespeichert …";
   let link = "";
-  try {
-    const response = await fetch("/api/website-studio/save", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ html: versions[current].html }),
-    });
-    if (response.ok) link = (await response.json()).link || "";
-  } catch { /* the request still goes out, without the link */ }
+  if (hasOwn()) {
+    try {
+      const response = await fetch(`${API}/save`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ html: versions[current].html }),
+      });
+      if (response.ok) link = (await response.json()).link || "";
+    } catch { /* the request still goes out, without the link */ }
+  }
   request.textContent = original;
-  updateRequest();
+  request.disabled = busy;
 
-  const options = ["Website mit eigener Domain und geschäftlicher E-Mail"];
-  for (const [key, field] of packageOptions) if (field.checked) options.push(packageLabels[key]);
+  const plan = chosenPlan();
+  const social = checkoutForm.elements.social.checked;
   const selectedChannels = Array.from(channels.querySelectorAll("input:checked"), (field) => field.value);
   const wishes = chat.filter((entry) => entry.role === "user").slice(1).map((entry) => `- ${entry.text}`);
   const message = [
-    "Ich möchte ein unverbindliches Angebot für meine Website und mein Business-Paket erhalten.",
+    "Ich möchte ein unverbindliches Angebot für meine Website erhalten.",
     "",
     `Meine Beschreibung: ${brief || chat.find((entry) => entry.role === "user")?.text || ""}`,
     "",
-    link ? `Mein Entwurf aus dem Website-Studio: ${link}` : "Mein Entwurf aus dem Website-Studio konnte nicht gespeichert werden.",
+    link ? `Mein Entwurf aus dem Website-Studio: ${link}` : hasOwn() ? "Mein Entwurf aus dem Website-Studio konnte nicht gespeichert werden." : "Ich habe im Website-Studio noch keinen Entwurf erstellt.",
     "",
-    "Gewünschte Leistungen:",
-    ...options.map((option) => `- ${option}`),
-    ...(!channels.disabled ? [`Social-Media-Kanäle: ${selectedChannels.join(", ") || "Noch offen"}`] : []),
+    `Gewünschtes Paket: ${PLAN_NAMES[plan]}`,
+    ...(social ? [`Dazu: Social Media Start (49,90 € im ersten Monat, danach 29,90 € im Monat)`, `Social-Media-Kanäle: ${selectedChannels.join(", ") || "Noch offen"}`] : []),
     ...(wishes.length ? ["", "Meine Änderungswünsche im Studio:", ...wishes] : []),
   ].join("\n").slice(0, 3900);
-  const company = (versions[current].html.match(/<(?:header|nav)[\s\S]*?>([^<]{2,60})</i)?.[1] || "").trim();
+  const company = (versions[current]?.own ? versions[current].html.match(/<(?:header|nav)[\s\S]*?>([^<]{2,60})</i)?.[1] || "" : "").trim();
   try {
     sessionStorage.setItem("nd-website-draft", JSON.stringify({ company, message, businessPackage: true }));
-    packageDialog?.close();
+    packageDialog.close();
     document.dispatchEvent(new CustomEvent("nd:website-draft-request"));
   } catch {
     const mail = new URL("mailto:info@narli-digital.de");
@@ -384,34 +576,159 @@ request.addEventListener("click", async () => {
   }
 });
 
-// ---------- keeping the work in this tab ----------
+// ---------- after payment: the details for publishing ----------
+
+function openHandoff() {
+  if (handoffDialog.open) return;
+  handoffIntro.textContent = project?.plan === "service"
+    ? "Schicken Sie uns Ihre Angaben und Wünsche. Wir gestalten Ihre Website auf Basis Ihres Entwurfs fertig, veröffentlichen sie und melden uns bei Ihnen."
+    : "Ist Ihre Website fertig gestaltet? Schicken Sie uns Ihre Angaben. Wir veröffentlichen die gerade gewählte Version Ihres Entwurfs und melden uns bei Ihnen.";
+  const fields = handoffForm.elements;
+  if (!fields.email.value && project?.email) fields.email.value = project.email;
+  const social = Boolean(project?.social);
+  handoffChannels.hidden = !social;
+  handoffChannels.disabled = !social;
+  const chosen = new Set(Array.from(channels.querySelectorAll("input:checked"), (field) => field.value));
+  if (social && !handoffChannels.querySelector("input:checked")) {
+    for (const field of handoffChannels.querySelectorAll("input")) field.checked = chosen.has(field.value);
+  }
+  showMessage(handoffMsg, "");
+  handoffDialog.showModal();
+}
+
+const handoffError = (code) => ({
+  name: "Bitte geben Sie Ihren Namen an.",
+  email: "Bitte geben Sie eine gültige E-Mail-Adresse an.",
+  rate: "Zu viele Versuche in kurzer Zeit. Bitte warten Sie ein paar Minuten.",
+  not_paid: "Für dieses Projekt ist noch keine Zahlung eingegangen.",
+}[code] || "Das hat nicht geklappt. Bitte versuchen Sie es noch einmal oder schreiben Sie an info@narli-digital.de.");
+
+handoffForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const fields = handoffForm.elements;
+  if (fields.name.value.trim().length < 2) return showMessage(handoffMsg, handoffError("name"));
+  if (!fields.email.checkValidity() || !fields.email.value.trim()) return showMessage(handoffMsg, handoffError("email"));
+  handoffSend.disabled = true;
+  handoffSend.textContent = "Wird gesendet …";
+  try {
+    await syncNow();
+    const { ok, data } = await api("/handoff", {
+      method: "POST",
+      body: {
+        name: fields.name.value, email: fields.email.value, phone: fields.phone.value, company: fields.company.value,
+        domain: fields.domain.value, message: fields.message.value,
+        channels: Array.from(handoffChannels.querySelectorAll("input:checked"), (field) => field.value),
+      },
+    });
+    if (ok) {
+      project.handoffSent = true;
+      handoffDialog.close();
+      addMessage("studio", project.plan === "service"
+        ? "Danke! Ihre Angaben und Ihr Entwurf sind bei uns. Wir melden uns innerhalb von zwei Werktagen und gestalten Ihre Website fertig."
+        : "Danke! Ihre Angaben und Ihr Entwurf sind bei uns. Wir melden uns innerhalb von zwei Werktagen und veröffentlichen Ihre Website.");
+      updateShop();
+    } else {
+      showMessage(handoffMsg, handoffError(data.error));
+    }
+  } catch {
+    showMessage(handoffMsg, handoffError("network"));
+  }
+  handoffSend.disabled = false;
+  handoffSend.textContent = "Angaben senden";
+});
+
+// ---------- keeping the work: in this tab and on the server ----------
+
+function snapshot() {
+  return { versions: versions.filter((version) => version.own).map(({ html, label }) => ({ html, label })), current: hasOwn() ? Math.max(current, 0) : 0, chat: chat.slice(-40), brief };
+}
 
 function save() {
   try {
     sessionStorage.setItem(STORE, JSON.stringify({
-      versions: versions.filter((version) => version.own), current, chat: chat.slice(-40), brief,
-      options: Array.from(packageOptions.values(), (field) => [field.value, field.checked]),
+      ...snapshot(),
+      plan: chosenPlan(),
+      social: checkoutForm.elements.social.checked,
       channels: Array.from(channels.querySelectorAll("input:checked"), (field) => field.value),
     }));
   } catch { /* storage full or blocked: the studio still works */ }
+  if (project) {
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => { syncNow().catch(() => {}); }, SYNC_AFTER_MS);
+  }
+}
+
+/** Sends the work to the server right away (before payment, handoff and leaving the page). */
+async function syncNow() {
+  clearTimeout(syncTimer);
+  if (!project) return false;
+  const { ok } = await api("/project", { method: "PUT", body: { state: snapshot() } });
+  return ok;
+}
+
+window.addEventListener("pagehide", () => {
+  if (!project || !syncTimer) return;
+  clearTimeout(syncTimer);
+  fetch(`${API}/project`, {
+    method: "PUT", keepalive: true, credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ state: snapshot() }),
+  }).catch(() => {});
+});
+
+async function loadProject(sessionId = "") {
+  const { ok, data } = await api(`/project${sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ""}`);
+  if (!ok) return null;
+  if (data.offer && typeof data.offer === "object") offer = { ...offer, ...data.offer };
+  project = data.project || null;
+  return project;
+}
+
+async function claimProject(token) {
+  const { ok, data } = await api("/project/claim", { method: "POST", body: { token } });
+  if (!ok) return false;
+  if (data.offer) offer = { ...offer, ...data.offer };
+  project = data.project;
+  return true;
+}
+
+function restore(state) {
+  const own = Array.isArray(state?.versions)
+    ? state.versions.filter((v) => typeof v?.html === "string" && v.html.length < 120_000).slice(-MAX_VERSIONS)
+    : [];
+  chat = Array.isArray(state?.chat) ? state.chat.filter((m) => (m?.role === "user" || m?.role === "studio") && typeof m.text === "string") : [];
+  brief = typeof state?.brief === "string" ? state.brief : "";
+  versions = own.map((version) => ({ html: sanitizeBody(version.html), label: String(version.label || "Entwurf").slice(0, 40), own: true }));
+  return versions.length > 0;
 }
 
 async function start() {
+  const params = new URLSearchParams(location.search);
+  const back = params.get("checkout");
+  const sessionId = params.get("session_id") || "";
+  const token = params.get("projekt") || "";
+  if (back || token) history.replaceState(null, "", location.pathname + location.hash);
+
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(STORE)); } catch { saved = null; }
-  const own = Array.isArray(saved?.versions) ? saved.versions.filter((v) => typeof v?.html === "string" && v.html.length < 120_000).slice(-MAX_VERSIONS) : [];
-  chat = Array.isArray(saved?.chat) ? saved.chat.filter((m) => (m?.role === "user" || m?.role === "studio") && typeof m.text === "string") : [];
-  brief = typeof saved?.brief === "string" ? saved.brief : "";
-  for (const entry of Array.isArray(saved?.options) ? saved.options : []) {
-    if (Array.isArray(entry) && packageOptions.has(entry[0])) packageOptions.get(entry[0]).checked = entry[1] === true;
-  }
+  if (saved && PLAN_CENTS[saved.plan]) checkoutForm.elements.plan.value = saved.plan;
+  if (saved?.social === true) checkoutForm.elements.social.checked = true;
   const checked = new Set(Array.isArray(saved?.channels) ? saved.channels : []);
   for (const field of channels.querySelectorAll("input")) field.checked = checked.has(field.value);
-  updateChannels();
 
-  if (own.length) {
-    versions = own.map((version) => ({ html: sanitizeBody(version.html), label: String(version.label || "Entwurf").slice(0, 40), own: true }));
-    setVersion(Math.min(Math.max(Number(saved.current) || 0, 0), versions.length - 1));
+  let claimed = false;
+  try {
+    claimed = token ? await claimProject(token) : false;
+    if (!claimed) await loadProject(back === "success" ? sessionId : "");
+  } catch { /* offline or the API is down: the studio still works in this tab */ }
+
+  // The server's copy wins (it is what was paid for and what other devices see); else this tab's.
+  const fromServer = project?.state && restore(project.state);
+  const fromTab = !fromServer && restore(saved);
+  if (fromServer || fromTab) {
+    const first = Number((fromServer ? project.state : saved)?.current) || 0;
+    setVersion(Math.min(Math.max(first, 0), versions.length - 1));
+    if (fromTab && project) save();
   } else {
     if (!chat.length) chat.push({ role: "studio", text: "Hallo! Beschreiben Sie Ihr Unternehmen in ein paar Sätzen: Name, Ort, Angebot und gewünschter Stil. Ich entwerfe daraus Ihre Website, und Sie verfeinern sie im Gespräch. In der Vorschau sehen Sie ein Beispiel." });
     try {
@@ -420,23 +737,51 @@ async function start() {
       setVersion(0);
     } catch {
       versions = [];
-      updateRequest();
+      updateShop();
     }
   }
+  if (project) delete project.state;
   renderLog();
   renderChips();
+  updateShop();
+
+  if (token && !claimed) addMessage("studio", "Dieser Projekt-Link ist ungültig oder abgelaufen. Prüfen Sie den Link oder schreiben Sie uns über „Hilfe“.");
+  if (claimed) addMessage("studio", "Ihr Projekt ist geöffnet. Sie können hier weiterarbeiten.");
+  if (back === "cancel") addMessage("studio", "Die Zahlung wurde abgebrochen. Ihr Entwurf ist weiter gespeichert; Sie können jederzeit unter „Website fertigstellen“ fortfahren.");
+  if (back === "success") await afterPayment(sessionId);
 }
 
-// The package dialog and "Neu beginnen" in the top bar.
-openPackage?.addEventListener("click", () => {
-  updateRequest();
-  packageDialog.showModal();
-});
-for (const button of document.querySelectorAll("[data-package-close]")) button.addEventListener("click", () => packageDialog.close());
-packageDialog?.addEventListener("click", (event) => { if (event.target === packageDialog) packageDialog.close(); });
-$("#v0-new")?.addEventListener("click", () => {
-  if (versions.some((version) => version.own) && !confirm("Neu beginnen? Ihr aktueller Entwurf in diesem Tab wird verworfen.")) return;
+/** Back from Stripe: the webhook (or the session check) marks the project as paid, usually within seconds. */
+async function afterPayment(sessionId) {
+  for (let attempt = 0; !project?.paid && attempt < 8; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    try { await loadProject(sessionId); } catch { /* try again */ }
+    if (project) delete project.state;
+  }
+  updateShop();
+  if (!project?.paid) {
+    addMessage("studio", "Danke! Ihre Zahlung wird noch bestätigt. Laden Sie die Seite in einer Minute neu. Falls es länger dauert, schreiben Sie uns über „Hilfe“, wir kümmern uns sofort darum.");
+    return;
+  }
+  addMessage("studio", project.plan === "service"
+    ? "Vielen Dank für Ihre Bestellung! Schicken Sie uns jetzt Ihre Angaben, dann gestalten wir Ihre Website fertig. Die Rechnung kommt per E-Mail."
+    : `Vielen Dank für Ihre Bestellung! Das Studio ist freigeschaltet: Sie haben jetzt ${steps(freeLeft())} und sehen den HTML-Code. Wenn Ihre Website fertig ist, klicken Sie oben auf „Veröffentlichen lassen“. Die Rechnung kommt per E-Mail.`);
+  if (project.plan === "service") openHandoff();
+}
+
+$("#v0-new")?.addEventListener("click", async () => {
+  if (hasOwn()) {
+    const question = project?.paid
+      ? "Neu beginnen? Ihr aktueller Entwurf wird verworfen. Ihr Paket bleibt erhalten."
+      : "Neu beginnen? Ihr aktueller Entwurf wird verworfen. Bereits genutzte kostenlose KI-Schritte bleiben verbraucht.";
+    if (!confirm(question)) return;
+  }
+  versions = [];
+  chat = [];
+  brief = "";
+  current = -1;
   try { sessionStorage.removeItem(STORE); } catch { /* blocked */ }
+  try { await syncNow(); } catch { /* the server copy stays; the tab starts fresh */ }
   location.reload();
 });
 

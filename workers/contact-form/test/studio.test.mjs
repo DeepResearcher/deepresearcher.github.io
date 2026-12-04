@@ -2,22 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { eventText, FRAME_CSP, frameHtml, handleStudio, readStudioRequest, stripDesign, textStream } from "../src/studio.js";
 import { extractHtml } from "../../../website-studio-core.mjs";
+import { fakeDesk } from "./fake-desk.mjs";
 
 const origin = "https://www.narli-digital.de";
 const origins = new Set([origin]);
-
-// The SupportDesk Durable Object as the studio uses it.
-function fakeDesk({ perIp = true, today = true } = {}) {
-  const designs = new Map();
-  const calls = [];
-  const stub = {
-    allow: async (name, limit) => { calls.push(["hour", name, limit]); return perIp; },
-    allowToday: async (name, limit) => { calls.push(["day", name, limit]); return today; },
-    saveDesign: async (id, key, html) => { designs.set(id, { key, html }); return true; },
-    design: async (id, key) => (designs.get(id)?.key === key ? designs.get(id).html : null),
-  };
-  return { calls, designs, namespace: { jurisdiction: () => ({ idFromName: () => "desk", get: () => stub }) } };
-}
 
 const sse = (...parts) => new ReadableStream({
   start(controller) {

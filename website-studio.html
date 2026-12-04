@@ -17,8 +17,8 @@
   <link rel="stylesheet" href="/cookie-consent.css?v=20261115-1">
   <link rel="stylesheet" href="/light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="/support-chat.css?v=20261130-1">
-  <link rel="stylesheet" href="/website-studio.css?v=5">
-  <script type="module" src="/website-studio.mjs?v=4"></script>
+  <link rel="stylesheet" href="/website-studio.css?v=6">
+  <script type="module" src="/website-studio.mjs?v=5"></script>
   <script src="/contact-form.js?v=20261204-1" defer></script>
   <script src="/cookie-consent.js?v=20261115-2" defer></script>
   <script src="/support-chat.js?v=20261204-1" defer></script>
@@ -32,7 +32,7 @@
         <button type="button" class="v0-tool" id="v0-new">Neu beginnen</button>
         <a class="v0-tool app-link" href="/website-entwurf">So funktioniert es</a>
         <button type="button" class="v0-tool" data-open-chat>Hilfe</button>
-        <button type="button" class="primary" id="open-package">Angebot anfragen</button>
+        <button type="button" class="primary" id="open-package">Website fertigstellen</button>
       </nav>
     </header>
     <main id="main" class="app-main">
@@ -55,6 +55,16 @@
             <button type="submit" class="v0-send" id="v0-send">Erstellen</button>
           </div>
         </form>
+        <div class="v0-lock" id="v0-lock" hidden>
+          <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"></rect><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path></svg>
+          <p><strong>Ihre kostenlosen KI-Schritte sind aufgebraucht.</strong> Ihr Entwurf ist gespeichert. Schalten Sie das Studio frei und gestalten Sie weiter, oder lassen Sie uns die Website fertig gestalten.</p>
+          <button type="button" class="primary" data-open-package>Website fertigstellen</button>
+        </div>
+        <p class="v0-meter" id="v0-meter" hidden></p>
+        <div class="v0-project" id="v0-project" hidden>
+          <label for="v0-project-link">Ihr Projekt-Link, auch für andere Geräte</label>
+          <div><input id="v0-project-link" type="text" readonly><button type="button" class="v0-tool" id="v0-project-copy">Kopieren</button></div>
+        </div>
         <p class="v0-privacy">Bitte nur öffentliche Angaben verwenden. <a href="/datenschutz#website-entwurf">Datenschutz</a></p>
       </aside>
       <section class="v0-canvas" aria-label="Vorschau Ihrer Website">
@@ -80,40 +90,91 @@
           <div class="v0-progress" id="v0-progress" hidden role="status"><span class="v0-spinner" aria-hidden="true"></span><span id="v0-progress-text"></span></div>
         </div>
         <div class="v0-code" id="v0-code" hidden>
+          <div class="v0-code-lock" id="v0-code-lock" hidden>
+            <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"></rect><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path></svg>
+            <p><strong>Code nach der Freischaltung</strong> Den HTML-Code Ihrer Website sehen und kopieren Sie, sobald Sie ein Paket gewählt haben.</p>
+            <button type="button" class="primary" data-open-package>Pakete ansehen</button>
+          </div>
           <div class="v0-code-bar"><span>HTML mit Tailwind CSS</span><button type="button" class="v0-tool" id="v0-copy">Kopieren</button></div>
           <pre tabindex="0"><code id="v0-code-text"></code></pre>
         </div>
       </section>
         </div>
     </main>
-    <p class="draft-note app-note">Alle Texte sind Entwürfe. Vor der Veröffentlichung prüfen und ergänzen wir sie mit Ihnen, zusammen mit Ihren Bildern, Kontaktdaten, Impressum und Datenschutz. <a href="/impressum">Impressum</a> · <a href="/datenschutz#website-entwurf">Datenschutz</a> · <button type="button" class="cookie-settings-link" data-cookie-settings>Cookie-Einstellungen</button></p>
+    <p class="draft-note app-note">Alle Texte sind Entwürfe. Vor der Veröffentlichung prüfen und ergänzen wir sie mit Ihnen, zusammen mit Ihren Bildern, Kontaktdaten, Impressum und Datenschutz. <a href="/impressum">Impressum</a> · <a href="/datenschutz#website-entwurf">Datenschutz</a> · <a href="/agb">AGB</a> · <a href="/widerruf">Widerrufsbelehrung</a> · <a href="/widerrufen">Vertrag widerrufen</a> · <a href="/kuendigen">Verträge hier kündigen</a> · <button type="button" class="cookie-settings-link" data-cookie-settings>Cookie-Einstellungen</button></p>
     <dialog class="package-dialog" id="package-dialog" aria-labelledby="package-title">
       <section class="package" id="business-paket">
         <button type="button" class="package-close" data-package-close aria-label="Schließen">&times;</button>
         <div class="package-heading">
-            <div><h2 id="package-title">Ihr Business-Paket</h2><p>Eine Website, passende Social-Media-Profile und persönliche Betreuung. Wählen Sie, was Sie brauchen.</p></div>
-            <a class="service-link" href="mailto:info@narli-digital.de" data-open-chat>Fragen zum Paket?</a>
-          </div>
-          <fieldset class="package-options">
-            <legend>Leistungen für Ihr Unternehmen</legend>
-            <div class="package-grid">
-              <div class="package-item package-base"><div><strong>Website</strong><span>Im Paket enthalten</span></div><p>Website mit mehreren Seiten, eigener Domain und geschäftlicher E-Mail.</p></div>
-              <label class="package-item"><span class="package-item-title"><input type="checkbox" name="package-option" value="setup" checked><strong>Social Media einrichten</strong></span><span class="package-item-copy">Neue Profile für Ihr Unternehmen einrichten und mit Ihrer Website verknüpfen.</span></label>
-              <label class="package-item"><span class="package-item-title"><input type="checkbox" name="package-option" value="management" checked><strong>Social Media betreuen</strong></span><span class="package-item-copy">Bestehende oder neue Profile pflegen, Beiträge planen und Inhalte abstimmen.</span></label>
-              <label class="package-item"><span class="package-item-title"><input type="checkbox" name="package-option" value="support" checked><strong>Website &amp; Support</strong></span><span class="package-item-copy">Persönliche Hilfe nach dem Start, etwa für technische Fragen und Änderungen.</span></label>
-            </div>
+          <div><h2 id="package-title">Website fertigstellen</h2><p>Ihr Entwurf bleibt gespeichert. Wählen Sie, wie es weitergeht.</p></div>
+          <a class="service-link" href="mailto:info@narli-digital.de" data-open-chat>Fragen?</a>
+        </div>
+        <form id="checkout-form" novalidate>
+          <fieldset class="plan-options">
+            <legend class="sr-only">Paket wählen</legend>
+            <label class="plan-card">
+              <span class="plan-top"><input type="radio" name="plan" value="diy" checked><strong>Selbst gestalten</strong><span class="plan-price">39,90 €</span></span>
+              <span class="plan-copy">Sie gestalten im Studio weiter, mit bis zu 200 weiteren KI-Schritten. Wenn Sie fertig sind, veröffentlichen wir Ihre Website.</span>
+              <span class="plan-list"><span>Studio freigeschaltet, HTML-Code einsehbar</span><span>Veröffentlichung durch uns</span><span>1 Jahr Hosting inklusive</span></span>
+            </label>
+            <label class="plan-card">
+              <span class="plan-top"><input type="radio" name="plan" value="service"><strong>Wir gestalten für Sie</strong><span class="plan-price">89,90 €</span></span>
+              <span class="plan-copy">Wir übernehmen Ihren Entwurf, gestalten die Website mit Ihren Angaben fertig und veröffentlichen sie.</span>
+              <span class="plan-list"><span>Fertige Gestaltung durch unser Team</span><span>Veröffentlichung durch uns</span><span>1 Jahr Hosting inklusive</span></span>
+            </label>
           </fieldset>
-          <fieldset id="package-channels" class="package-channels">
+          <label class="plan-addon">
+            <input type="checkbox" name="social" value="start">
+            <span><strong>Social Media Start</strong> <span class="plan-addon-price">49,90 € im ersten Monat, danach 29,90 € im Monat</span>
+              <span class="plan-copy">Wir richten Ihre Social-Media-Profile passend zu Ihrer Website ein und betreuen sie. Monatlich kündbar.</span></span>
+          </label>
+          <fieldset id="package-channels" class="package-channels" hidden disabled>
             <legend>Gewünschte Kanäle <span>(optional)</span></legend>
             <label><input type="checkbox" name="package-channel" value="Instagram">Instagram</label>
             <label><input type="checkbox" name="package-channel" value="Facebook">Facebook</label>
             <label><input type="checkbox" name="package-channel" value="LinkedIn">LinkedIn</label>
             <label><input type="checkbox" name="package-channel" value="TikTok">TikTok</label>
+            <label><input type="checkbox" name="package-channel" value="Google Business">Google-Unternehmensprofil</label>
           </fieldset>
-          <div class="request-bar">
-            <p id="request-hint">Erstellen Sie oben einen Entwurf für Ihre Anfrage.</p>
-            <button type="button" class="primary" id="request" aria-describedby="request-hint" disabled>Business-Paket anfragen</button>
+          <p class="plan-note">Domain nicht enthalten: Ihre Wunsch-Domain richten wir auf Anfrage gegen Aufpreis ein. Alle Preise inkl. 19 % MwSt.</p>
+          <div class="plan-total"><span>Heute zu zahlen</span><strong id="plan-total">39,90 €</strong><small id="plan-then">einmalig</small></div>
+          <div class="plan-consents" id="plan-consents">
+            <label class="consent"><input type="checkbox" name="terms"><span>Ich akzeptiere die <a href="/agb" target="_blank">AGB</a> und habe die <a href="/widerruf" target="_blank">Widerrufsbelehrung</a> gelesen.</span></label>
+            <label class="consent"><input type="checkbox" name="start"><span>Ich verlange ausdrücklich, dass NARLI DIGITAL vor Ablauf der Widerrufsfrist mit der Leistung beginnt. Mir ist bekannt, dass mein Widerrufsrecht erlischt, sobald die Leistung vollständig erbracht ist.</span></label>
           </div>
+          <p class="checkout-msg" id="checkout-msg" role="alert" hidden></p>
+          <div class="request-bar">
+            <button type="button" class="link-button" id="request">Lieber ein individuelles Angebot anfragen</button>
+            <button type="submit" class="primary" id="checkout">Zahlungspflichtig bestellen</button>
+          </div>
+          <p class="plan-secure" id="plan-secure">Sichere Zahlung über Stripe: Sie werden zur Zahlungsseite weitergeleitet und kommen danach hierher zurück.</p>
+        </form>
+      </section>
+    </dialog>
+    <dialog class="package-dialog" id="handoff-dialog" aria-labelledby="handoff-title">
+      <section class="package">
+        <button type="button" class="package-close" data-handoff-close aria-label="Schließen">&times;</button>
+        <div class="package-heading"><div><h2 id="handoff-title">Angaben für Ihre Website</h2><p id="handoff-intro">Schicken Sie uns Ihre Angaben, wir melden uns mit den nächsten Schritten.</p></div></div>
+        <form id="handoff-form" class="handoff-form" novalidate>
+          <div class="handoff-grid">
+            <label><span>Name</span><input name="name" type="text" autocomplete="name" required maxlength="120"></label>
+            <label><span>E-Mail</span><input name="email" type="email" autocomplete="email" required maxlength="200"></label>
+            <label><span>Telefon (optional)</span><input name="phone" type="tel" autocomplete="tel" maxlength="60"></label>
+            <label><span>Unternehmen</span><input name="company" type="text" autocomplete="organization" maxlength="160"></label>
+            <label class="wide"><span>Domain (optional)</span><input name="domain" type="text" maxlength="120" placeholder="z. B. ihr-name.de, vorhanden oder gewünscht"></label>
+            <label class="wide"><span>Was sollen wir noch wissen?</span><textarea name="message" rows="4" maxlength="3000" placeholder="Texte, Bilder, Öffnungszeiten, Angaben für das Impressum, Wünsche …"></textarea></label>
+          </div>
+          <fieldset class="package-channels" id="handoff-channels" hidden disabled>
+            <legend>Social-Media-Kanäle</legend>
+            <label><input type="checkbox" name="handoff-channel" value="Instagram">Instagram</label>
+            <label><input type="checkbox" name="handoff-channel" value="Facebook">Facebook</label>
+            <label><input type="checkbox" name="handoff-channel" value="LinkedIn">LinkedIn</label>
+            <label><input type="checkbox" name="handoff-channel" value="TikTok">TikTok</label>
+            <label><input type="checkbox" name="handoff-channel" value="Google Business">Google-Unternehmensprofil</label>
+          </fieldset>
+          <p class="checkout-msg" id="handoff-msg" role="alert" hidden></p>
+          <div class="request-bar"><p>Ihr aktueller Entwurf wird mitgeschickt.</p><button type="submit" class="primary" id="handoff-send">Angaben senden</button></div>
+        </form>
       </section>
     </dialog>
   </div>

@@ -2,8 +2,10 @@
 // It keeps the conversations, the owner's sign-in links and sessions (as SHA-256 hashes only)
 // and the hourly e-mail counters, and deletes old data once a day (alarm).
 // Strongly consistent, so the visitor and /admin/destek always see the same conversation.
+// It also keeps the Website-Studio projects and orders (studio-store.js).
 import { DurableObject } from "cloudflare:workers";
 import { DAY, KEEP_DAYS, MAX_CUSTOMER_MESSAGES, newMessageId, newThreadId, newToken, safeEqual, snippet, supportRef, threadState } from "./support-core.js";
+import * as studio from "./studio-store.js";
 
 const HOUR = 3_600_000;
 
@@ -25,6 +27,7 @@ export class SupportDesk extends DurableObject {
       CREATE TABLE IF NOT EXISTS daily_counters (name TEXT PRIMARY KEY, day INTEGER NOT NULL, count INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS designs (id TEXT PRIMARY KEY, key TEXT NOT NULL, html TEXT NOT NULL, created_at INTEGER NOT NULL);
     `);
+    this.sql.exec(studio.STUDIO_TABLES);
   }
 
   // ---------- conversations ----------
@@ -159,6 +162,30 @@ export class SupportDesk extends DurableObject {
     return row && safeEqual(row.key, key) ? row.html : null;
   }
 
+  // ---------- Website-Studio projects and orders (studio-store.js) ----------
+
+  async createStudioProject(args) {
+    const project = studio.createStudioProject(this.sql, args);
+    await this.#ensureAlarm();
+    return project;
+  }
+  studioProject(id, key) { return studio.studioProject(this.sql, id, key); }
+  useStudioPrompt(id, key, limits) { return studio.useStudioPrompt(this.sql, id, key, limits); }
+  refundStudioPrompt(id) { return studio.refundStudioPrompt(this.sql, id); }
+  saveStudioState(id, key, state) { return studio.saveStudioState(this.sql, id, key, state); }
+  startStudioCheckout(id, key, checkout) { return studio.startStudioCheckout(this.sql, id, key, checkout); }
+  markStudioPaid(id, payment) { return studio.markStudioPaid(this.sql, id, payment); }
+  markStudioRefunded(paymentIntent) { return studio.markStudioRefunded(this.sql, paymentIntent); }
+  endStudioSubscription(subscription) { return studio.endStudioSubscription(this.sql, subscription); }
+  studioSubscriptionsByEmail(email) { return studio.studioSubscriptionsByEmail(this.sql, email); }
+  markStudioCancelling(id) { return studio.markStudioCancelling(this.sql, id); }
+  saveStudioHandoff(id, key, handoff) { return studio.saveStudioHandoff(this.sql, id, key, handoff); }
+  studioOrders(limit) { return studio.studioOrders(this.sql, limit); }
+  studioOrder(id) { return studio.studioOrder(this.sql, id); }
+  setStudioOrderStatus(id, status) { return studio.setStudioOrderStatus(this.sql, id, status); }
+  studioSetting(name) { return studio.studioSetting(this.sql, name); }
+  setStudioSetting(name, value) { return studio.setStudioSetting(this.sql, name, value); }
+
   // ---------- the owner's sign-in (hashes only) ----------
 
   saveLogin(hash, kind, expiresAt) {
@@ -192,6 +219,7 @@ export class SupportDesk extends DurableObject {
     this.sql.exec("DELETE FROM counters WHERE hour < ?", Math.floor(now / HOUR) - 1);
     this.sql.exec("DELETE FROM daily_counters WHERE day < ?", Math.floor(now / DAY) - 1);
     this.sql.exec("DELETE FROM designs WHERE created_at < ?", now - 90 * DAY);
+    studio.cleanStudioProjects(this.sql, now);
     return old.length;
   }
 

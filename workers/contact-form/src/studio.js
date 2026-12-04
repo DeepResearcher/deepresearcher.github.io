@@ -5,17 +5,21 @@
 //   POST /api/website-studio/save       {html} -> {link}: keeps a design for the offer request (90 days)
 //   GET  /studio-frame                  the preview frame (Tailwind in the browser, no inline scripts)
 //   GET  /studio-frame?d=<id>&k=<key>   a saved design, for the owner and the customer
-// Every AI call passes two limits counted in the SupportDesk Durable Object: per hashed IP address
-// and hour, and in total per day (STUDIO_DAILY_LIMIT).
+//   …/project, /checkout, /handoff, /stripe-webhook: the visitor's project and payment (studio-shop.js)
+// Every AI call passes limits counted in the SupportDesk Durable Object: per hashed IP address and hour,
+// per project (FREE_PROMPTS before payment, when payment is on), and for free prompts in total per day
+// (STUDIO_DAILY_LIMIT) and per IP address and day.
 import { desk } from "./desk.js";
+import { MAX_PAGE_HTML, MAX_PART_HTML, stripDesign } from "./studio-html.js";
+import { chargePrompt, freeIpAllowed, handleStudioShop } from "./studio-shop.js";
 import { isToken, newToken, randomHex, sha256Hex } from "./support-core.js";
+
+export { MAX_PAGE_HTML, MAX_PART_HTML, stripDesign };
 
 export const STUDIO_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 export const FALLBACK_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 export const MAX_BRIEF = 1200;
 export const MAX_INSTRUCTION = 800;
-export const MAX_PAGE_HTML = 60_000;
-export const MAX_PART_HTML = 12_000;
 const PER_IP_HOUR = 20;
 const DEFAULT_DAILY_LIMIT = 80;
 const DESIGN_ID = /^[0-9a-z]{6,10}-[0-9a-f]{12}$/;
@@ -117,13 +121,17 @@ export function textStream(sse) {
   }));
 }
 
-async function withinLimits(request, env) {
+async function withinHour(request, env) {
   const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-  const store = desk(env);
   const hash = (await sha256Hex(`studio:${ip}`)).slice(0, 24);
-  if (!(await store.allow(`ip:studio:${hash}`, PER_IP_HOUR))) return "rate";
+  return desk(env).allow(`ip:studio:${hash}`, PER_IP_HOUR);
+}
+
+/** Free prompts only: per IP address and day, and for everyone per day. Paid projects have their own limit. */
+async function withinFreeLimits(request, env) {
+  if (!(await freeIpAllowed(request, env))) return "free_ip";
   const daily = Number(env.STUDIO_DAILY_LIMIT) > 0 ? Number(env.STUDIO_DAILY_LIMIT) : DEFAULT_DAILY_LIMIT;
-  if (!(await store.allowToday("studio-ai", daily))) return "daily";
+  if (!(await desk(env).allowToday("studio-ai", daily))) return "daily";
   return "ok";
 }
 
@@ -141,15 +149,6 @@ async function runModel(env, messages, mode) {
 // ---------- the preview frame ----------
 
 export const FRAME_CSP = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
-
-/** Removes what must never run or load in a design (the frame's CSP blocks it as well). */
-export function stripDesign(html) {
-  return String(html)
-    .replace(/<(script|iframe|object|embed|noscript|template)\b[\s\S]*?<\/\1\s*>/giu, "")
-    .replace(/<\/?(script|iframe|object|embed|noscript|template|link|meta|base)\b[^>]*>/giu, "")
-    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/giu, "")
-    .replace(/(href|src|action)\s*=\s*("|')\s*javascript:[^"']*\2/giu, '$1="#"');
-}
 
 export function frameHtml(design = "") {
   return `<!doctype html>
@@ -194,10 +193,13 @@ async function readJson(request, limit) {
   }
 }
 
-/** Answers the studio's paths, or null for any other path. */
-export async function handleStudio(request, env, allowedOrigins) {
+/** Answers the studio's paths, or null for any other path. `deps.EmailMessage` sends the owner's e-mails. */
+export async function handleStudio(request, env, allowedOrigins, ctx, deps) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
+
+  const shop = await handleStudioShop(request, env, ctx, deps, allowedOrigins);
+  if (shop) return shop;
 
   if (path === "/studio-frame") {
     if (request.method !== "GET") return new Response(null, { status: 405 });
@@ -231,17 +233,36 @@ export async function handleStudio(request, env, allowedOrigins) {
   const body = await readJson(request, MAX_PAGE_HTML * 2 + 4000);
   const { input, error, status } = readStudioRequest(body);
   if (error) return json({ error }, status);
-  const limit = await withinLimits(request, env);
-  if (limit !== "ok") return json({ error: limit }, 429, { "Retry-After": limit === "daily" ? "3600" : "120" });
+  if (!(await withinHour(request, env))) return json({ error: "rate" }, 429, { "Retry-After": "120" });
+
+  // One prompt of the visitor's project (made now if there is none yet).
+  const charge = await chargePrompt(request, env);
+  const cookie = charge.cookie ? { "Set-Cookie": charge.cookie } : {};
+  if (charge.error) return json({ error: charge.error }, charge.status, cookie);
+  const refund = () => desk(env).refundStudioPrompt(charge.token.id);
+  if (!charge.paid) {
+    const limit = await withinFreeLimits(request, env);
+    if (limit !== "ok") {
+      await refund();
+      return json({ error: limit }, limit === "free_ip" ? 402 : 429, { ...cookie, ...(limit === "daily" ? { "Retry-After": "3600" } : {}) });
+    }
+  }
 
   try {
     const stream = await runModel(env, prompts(input), input.mode);
-    if (!(stream instanceof ReadableStream)) return json({ error: "unavailable" }, 502);
+    if (!(stream instanceof ReadableStream)) {
+      await refund();
+      return json({ error: "unavailable" }, 502, cookie);
+    }
     return new Response(textStream(stream), {
-      headers: { "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", ...NO_STORE },
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", ...NO_STORE, ...cookie,
+        ...(charge.left == null ? {} : { "X-Studio-Left": String(charge.left) }),
+      },
     });
   } catch (err) {
     console.error("studio: model failed:", String(err?.message || err).slice(0, 200));
-    return json({ error: "unavailable" }, 502);
+    await refund();
+    return json({ error: "unavailable" }, 502, cookie);
   }
 }

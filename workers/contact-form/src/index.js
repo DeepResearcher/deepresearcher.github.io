@@ -4,13 +4,16 @@
 //   Routing to our inbox. Form messages are not stored. Personal data is never logged.
 // - fetch: the help chat, /api/support, /admin/destek and /api/admin/support (support-routes.js),
 //   with its conversations in the SupportDesk Durable Object (support-desk.js).
-// - fetch: the Website-Studio, /api/website-studio and the preview frame /studio-frame (studio.js).
+// - fetch: the Website-Studio, /api/website-studio and the preview frame /studio-frame (studio.js), the
+//   visitor's project, free prompts and Stripe payment (studio-shop.js), the owner's order list
+//   /admin/destek/studio (studio-admin.js).
 // - email: incoming mail for info@ (forward; keep what the inbox refuses, see inbox.js).
 import { EmailMessage } from "cloudflare:email";
 import { handleIncoming } from "./inbox.js";
 import { buildEmail, looksLikeBot, validate } from "./message.js";
 import { handleSupport } from "./support-routes.js";
 import { handleStudio } from "./studio.js";
+import { handleStudioAdmin } from "./studio-admin.js";
 
 export { SupportDesk } from "./support-desk.js";
 
@@ -25,8 +28,11 @@ const json = (body, status = 200, headers = {}) =>
 
 export default {
   async fetch(request, env, ctx) {
-    const studio = await handleStudio(request, env, ALLOWED_ORIGINS);
+    const studio = await handleStudio(request, env, ALLOWED_ORIGINS, ctx, { EmailMessage });
     if (studio) return studio;
+
+    const studioAdmin = await handleStudioAdmin(request, env);
+    if (studioAdmin) return studioAdmin;
 
     const support = await handleSupport(request, env, ctx);
     if (support) return support;

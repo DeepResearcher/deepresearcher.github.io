@@ -93,6 +93,57 @@ reviews) appear as placeholders in square brackets.
 The `[[ratelimits]]` table is not used: wrangler 4.152 reports it as an unexpected field and creates no
 binding (this also affects `LIMITER` of the request form).
 
+### Free steps and payment (`src/studio-shop.js`, `src/studio-store.js`)
+
+Each visitor's work is a **project** in the SupportDesk (table `projects`), found by the cookie
+`nd_studio=<id>.<key>` (HttpOnly, Secure, SameSite=Lax, `Domain=narli-digital.de`, 180 days; set by the
+first AI step). The browser keeps the versions and chat there (`PUT /api/website-studio/project`), so the
+work survives the trip to Stripe; free projects are deleted 90 days after the last change.
+
+| Rule | Value |
+|---|---|
+| Free AI steps per project (the first draft counts) | 3 (`FREE_PROMPTS`), then `402 locked` and the lock in the studio |
+| Free AI steps per hashed IP address and day | 9 (`FREE_PER_IP_DAY`, `402 free_ip`) |
+| AI steps after payment | 200 more (`PAID_PROMPTS`), not counted against `STUDIO_DAILY_LIMIT` |
+| A failed AI call | gives its step back |
+| Code tab | locked until payment (in the browser) |
+
+Packages (gross, 19 % VAT included, price list `PLANS` / `SOCIAL_START`): **Selbst gestalten** 39,90 €
+(studio unlocked, we publish what the customer sends with "Veröffentlichen lassen", 12 months hosting),
+**Wir gestalten für Sie** 89,90 € (we finish the design and publish it), optional **Social Media Start**
+49,90 € in the first month (20,00 € setup + 29,90 €), then 29,90 € a month (Stripe subscription). Domain
+not included.
+
+| Path | What |
+|---|---|
+| `GET /api/website-studio/project[?session_id=]` | the visitor's project (status, steps left, project link once paid) and the offer; with a Checkout session id it asks Stripe directly (before the webhook) |
+| `PUT /api/website-studio/project` | saves versions, chat and brief (cleaned, at most 12 versions) |
+| `POST /api/website-studio/project/claim` | `{token}` from the project link: opens a paid project on another device |
+| `POST /api/website-studio/checkout` | `{plan, social, terms: true, start: true}` -> Stripe Checkout URL (hosted page, `metadata.app = "narli-studio"`, inclusive 19 % tax rate, invoice) |
+| `POST /api/website-studio/stripe-webhook` | signed Stripe events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `customer.subscription.deleted`; events of other apps on the same Stripe account are ignored |
+| `POST /api/website-studio/handoff` | the customer's details after payment (name, e-mail, phone, company, domain, message, channels) |
+| `POST /api/website-studio/cancel` | the forms `/kuendigen` ("Verträge hier kündigen", § 312k BGB) and `/widerrufen` ("Vertrag widerrufen", § 356a BGB): confirmation by e-mail to the customer, mail to the owner, a Social Media Start subscription with that e-mail ends at the end of the paid month |
+
+New orders, details, cancellations and withdrawals are e-mailed to `CONTACT_TO`. The orders are listed
+at `/admin/destek/studio` (same sign-in as the help chat inbox): status, customer details, the design
+with "HTML indir". Refunds after a withdrawal are made by hand in the Stripe dashboard.
+
+**Switching payment on.** The paywall is on only when both secrets exist (and `STUDIO_PAYWALL` is not
+`"false"`); without them the studio works as before, with prices and the offer request but no lock.
+
+1. Stripe dashboard (the Bildoria account): Developers -> Webhooks -> add endpoint
+   `https://www.narli-digital.de/api/website-studio/stripe-webhook` with the four events above, copy its
+   signing secret.
+2. Cloudflare dashboard -> Workers -> `narli-contact-form` -> Settings -> Variables and Secrets: add
+   `STRIPE_SECRET_KEY` (first `sk_test_…`) and `STRIPE_WEBHOOK_SECRET` (`whsec_…`) as **secrets**.
+   Secrets set in the dashboard stay when GitHub Actions deploys again.
+3. Stripe settings -> Customer emails: turn on receipts for successful payments.
+4. Test with card 4242 4242 4242 4242 in test mode, then replace both secrets with the live ones (live key
+   and the live endpoint's signing secret).
+
+`STUDIO_PAYWALL = "false"` in `wrangler.toml` (a commit, deployed by GitHub Actions) switches the lock and
+the payment off again without removing the secrets.
+
 ## 3. Help chat (Hilfe-Chat)
 
 A chat bubble at the bottom right of every page (`support-chat.js`, `support-chat.css` in the site

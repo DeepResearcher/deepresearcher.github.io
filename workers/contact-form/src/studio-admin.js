@@ -1,0 +1,183 @@
+// /admin/destek/studio: the owner's list of paid Website-Studio orders (Turkish, the owner's language).
+// Same sign-in as the help-chat inbox (support-routes.js). The design opens on its own page
+// (/api/admin/studio/<id>/preview) with the preview frame's CSP; the HTML can be downloaded.
+import { desk } from "./desk.js";
+import { FRAME_CSP, frameHtml } from "./studio.js";
+import { ORDER_STATUSES } from "./studio-store.js";
+import { signedIn } from "./support-routes.js";
+
+const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
+const HEADERS = {
+  ...NO_STORE,
+  "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "same-origin",
+  "X-Content-Type-Options": "nosniff",
+};
+const SITE_ORIGINS = ["https://www.narli-digital.de", "https://narli-digital.de"];
+const ORDER_ID = /^[0-9a-z]{6,10}-[0-9a-f]{12}$/;
+
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...NO_STORE } });
+
+const PAGE = `<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Website-Studio siparişleri · NARLI DIGITAL</title>
+<link rel="stylesheet" href="/admin/destek/app.css?v=2">
+<link rel="stylesheet" href="/admin/destek/studio.css?v=1">
+<script src="/admin/destek/studio.js?v=1" defer></script>
+</head>
+<body>
+<header class="top">
+<p class="brand"><strong>NARLI</strong> <span>DIGITAL</span> · Website-Studio siparişleri</p>
+<nav class="top-links"><a href="/admin/destek">Sohbet kutusu</a></nav>
+</header>
+<main class="inbox">
+<section class="list" aria-label="Siparişler"><p class="hint" id="list-empty">Henüz sipariş yok.</p><ul id="orders"></ul></section>
+<section class="thread" id="order" aria-live="polite"><p class="hint">Soldan bir sipariş seç.</p></section>
+</main>
+</body>
+</html>`;
+
+const CSS = `
+.top-links a{font-weight:600;text-decoration:none}
+.details{padding:16px 18px;display:grid;gap:14px;overflow:auto}
+.facts{display:grid;grid-template-columns:max-content 1fr;gap:6px 14px;margin:0}
+.facts dt{color:#55657a}.facts dd{margin:0;white-space:pre-wrap;word-break:break-word}
+.box{border:1px solid #e6edf3;border-radius:12px;padding:12px 14px}
+.box h3{margin:0 0 8px;font-size:15px}
+.chat{margin:0;padding-left:18px;font-size:14px;color:#33445a}
+.links{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.links a,.links button{font-size:14px}
+select{font:inherit;padding:8px 10px;border:1px solid #d4dde8;border-radius:10px;background:#fff}
+.badge.paid{background:#ffe9c7;color:#7a4a00}.badge.submitted{background:#ffd9d9;color:#8a1f1f}
+.badge.in_progress{background:#e7eefc;color:#23408e}.badge.published{background:#e3f6f2;color:#087b6d}.badge.refunded{background:#eef3f8;color:#55657a}
+`;
+
+const SCRIPT = `
+"use strict";
+(() => {
+  const STATUS = { paid: "Ödendi, bilgi bekleniyor", submitted: "Bilgiler geldi", in_progress: "Çalışılıyor", published: "Yayında", refunded: "İade edildi" };
+  const PLAN = { diy: "Kendisi tasarlıyor", service: "Biz tasarlıyoruz" };
+  const listEl = document.getElementById("orders");
+  const emptyEl = document.getElementById("list-empty");
+  const orderEl = document.getElementById("order");
+  let current = new URLSearchParams(location.search).get("p");
+  const el = (tag, attrs = {}, ...children) => {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") node.className = v; else if (k.startsWith("on")) node.addEventListener(k.slice(2), v); else node.setAttribute(k, v);
+    }
+    for (const child of children) if (child != null) node.append(child);
+    return node;
+  };
+  const when = (ms) => ms ? new Date(ms).toLocaleString("tr-TR", { dateStyle: "short", timeStyle: "short" }) : "-";
+  const euro = (cents) => (cents / 100).toFixed(2).replace(".", ",") + " €";
+  const api = async (path, options = {}) => {
+    const res = await fetch(path, { credentials: "same-origin", headers: { "Content-Type": "application/json" }, ...options });
+    if (res.status === 401) { location.href = "/admin/destek"; throw new Error("session"); }
+    if (!res.ok) throw new Error("http " + res.status);
+    return res.json();
+  };
+
+  async function loadList() {
+    try {
+      const { orders } = await api("/api/admin/studio");
+      emptyEl.hidden = orders.length > 0;
+      listEl.replaceChildren(...orders.map((o) => el("li", {}, el("button", { type: "button", "aria-current": String(o.id === current), onclick: () => open(o.id) },
+        el("div", { class: "row" }, el("span", { class: "who" }, (o.handoff && (o.handoff.company || o.handoff.name)) || o.email || o.id), el("span", {}, when(o.paidAt || o.updatedAt))),
+        el("div", { class: "row" }, el("span", { class: "snip" }, (PLAN[o.plan] || o.plan) + " · " + euro(o.amount) + (o.social ? " · Sosyal medya" : "")), el("span", { class: "badge " + o.status }, STATUS[o.status] || o.status))))));
+    } catch (e) { /* next round */ }
+  }
+
+  function open(id) {
+    current = id;
+    history.replaceState(null, "", "/admin/destek/studio?p=" + encodeURIComponent(id));
+    loadList(); loadOrder();
+  }
+
+  async function loadOrder() {
+    if (!current) return;
+    let o;
+    try { o = await api("/api/admin/studio/" + encodeURIComponent(current)); } catch (e) { return; }
+    const h = o.handoff || {};
+    const versions = (o.state && o.state.versions) || [];
+    const html = versions.length ? versions[Math.min(o.state.current || 0, versions.length - 1)].html : "";
+    const status = el("select", { "aria-label": "Durum" }, ...Object.entries(STATUS).map(([value, label]) => {
+      const option = el("option", { value }, label); if (value === o.status) option.selected = true; return option;
+    }));
+    const saved = el("span", { class: "status" }, "");
+    status.addEventListener("change", async () => {
+      try { await api("/api/admin/studio/" + encodeURIComponent(o.id), { method: "POST", body: JSON.stringify({ action: "status", status: status.value }) }); saved.textContent = "Kaydedildi."; loadList(); }
+      catch (e) { saved.textContent = "Kaydedilemedi."; }
+    });
+    const download = el("button", { type: "button", class: "ghost", onclick: () => {
+      const blob = new Blob(["<!doctype html>\\n<html lang=\\"de\\">\\n<head>\\n<meta charset=\\"utf-8\\">\\n<meta name=\\"viewport\\" content=\\"width=device-width, initial-scale=1\\">\\n<script src=\\"https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4\\"></scr" + "ipt>\\n</head>\\n<body>\\n" + html + "\\n</body>\\n</html>\\n"], { type: "text/html" });
+      const a = el("a", { href: URL.createObjectURL(blob), download: "website-" + o.id + ".html" }); document.body.append(a); a.click(); a.remove();
+    } }, "HTML indir");
+    const facts = (pairs) => el("dl", { class: "facts" }, ...pairs.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v || "-")]));
+    orderEl.replaceChildren(
+      el("div", { class: "thread-head" },
+        el("div", {}, el("h2", {}, (h.company || h.name || o.email || o.id)), el("div", { class: "meta" }, (PLAN[o.plan] || o.plan) + " · " + euro(o.amount) + " · ödendi " + when(o.paidAt))),
+        el("div", { class: "actions" }, status, saved)),
+      el("div", { class: "details" },
+        el("div", { class: "box" }, el("h3", {}, "Sipariş"), facts([
+          ["Paket", PLAN[o.plan] || o.plan], ["Sosyal medya", o.social ? "Social Media Start (" + (o.socialStatus === "cancelled" ? "iptal edildi" : o.socialStatus === "ending" ? "iptal edildi, ay sonunda biter" : "aktif") + ")" : "yok"],
+          ["Ödeyen e-posta", o.email], ["Proje", o.id], ["Stripe", (o.checkout && o.checkout.id) || "-"]])),
+        el("div", { class: "box" }, el("h3", {}, "Müşterinin bilgileri"), h.at ? facts([
+          ["Ad", h.name], ["E-posta", h.email], ["Telefon", h.phone], ["Firma", h.company], ["Domain", h.domain],
+          ["Kanallar", (h.channels || []).join(", ")], ["Mesaj", h.message], ["Gönderildi", when(h.at)]]) : el("p", { class: "hint" }, "Müşteri henüz bilgilerini göndermedi.")),
+        el("div", { class: "box" }, el("h3", {}, "Tasarım"), versions.length
+          ? el("div", { class: "links" }, el("a", { href: "/api/admin/studio/" + encodeURIComponent(o.id) + "/preview", target: "_blank", rel: "noopener" }, "Tasarımı aç (" + versions.length + " versiyon)"), download)
+          : el("p", { class: "hint" }, "Kayıtlı tasarım yok.")),
+        el("div", { class: "box" }, el("h3", {}, "Müşterinin stüdyodaki istekleri"),
+          el("ol", { class: "chat" }, ...((o.state && o.state.chat) || []).filter((m) => m.role === "user").map((m) => el("li", {}, m.text))))));
+  }
+
+  loadList(); loadOrder();
+  setInterval(() => { if (!document.hidden) loadList(); }, 30000);
+})();
+`;
+
+const allowedOrigin = (request) => SITE_ORIGINS.includes(request.headers.get("Origin"));
+
+/** Answers /admin/destek/studio* and /api/admin/studio*, or null for any other path. */
+export async function handleStudioAdmin(request, env) {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "");
+  if (path === "/admin/destek/studio.js") return new Response(SCRIPT, { headers: { "Content-Type": "text/javascript; charset=utf-8", ...HEADERS } });
+  if (path === "/admin/destek/studio.css") return new Response(CSS, { headers: { "Content-Type": "text/css; charset=utf-8", ...HEADERS } });
+  if (path === "/admin/destek/studio") {
+    if (!env.SUPPORT) return new Response("Kapalı", { status: 503, headers: HEADERS });
+    return (await signedIn(request, env))
+      ? new Response(PAGE, { headers: { "Content-Type": "text/html; charset=utf-8", ...HEADERS } })
+      : new Response(null, { status: 303, headers: { ...NO_STORE, Location: "/admin/destek" } });
+  }
+  const match = path.match(/^\/api\/admin\/studio(?:\/([^/]+)(\/preview)?)?$/);
+  if (!match) return null;
+  if (!env.SUPPORT || !(await signedIn(request, env))) return json({ error: "signed_out" }, 401);
+  const [, id, preview] = match;
+  if (!id) return request.method === "GET" ? json({ orders: await desk(env).studioOrders() }) : json({ error: "method" }, 405);
+  if (!ORDER_ID.test(id)) return json({ error: "not_found" }, 404);
+  const order = await desk(env).studioOrder(id);
+  if (!order) return json({ error: "not_found" }, 404);
+  if (preview) {
+    const versions = order.state?.versions || [];
+    const html = versions.length ? versions[Math.min(order.state.current || 0, versions.length - 1)].html : "<p style=\"padding:2rem;font-family:sans-serif\">Kayıtlı tasarım yok.</p>";
+    return new Response(frameHtml(html), {
+      headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": FRAME_CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", ...NO_STORE },
+    });
+  }
+  if (request.method === "GET") return json(order);
+  if (request.method !== "POST" || !allowedOrigin(request)) return json({ error: "method" }, 405);
+  let body = null;
+  try {
+    body = JSON.parse((await request.text()).slice(0, 2000));
+  } catch { /* invalid */ }
+  if (body?.action !== "status" || !ORDER_STATUSES.includes(body.status)) return json({ error: "action" }, 400);
+  await desk(env).setStudioOrderStatus(id, body.status);
+  return json({ ok: true });
+}

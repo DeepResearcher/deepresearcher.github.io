@@ -1,0 +1,323 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { handleStudio } from "../src/studio.js";
+import {
+  FREE_PROMPTS, PAID_PROMPTS, PLANS, SOCIAL_START, cleanHandoff, cleanState, encodeForm, orderTotal, parseProjectToken, verifyStripeSignature,
+} from "../src/studio-shop.js";
+import { cleanStudioProjects, createStudioProject, markStudioPaid, studioProject } from "../src/studio-store.js";
+import { fakeDesk } from "./fake-desk.mjs";
+
+const origin = "https://www.narli-digital.de";
+const origins = new Set([origin]);
+const WEBHOOK_SECRET = "whsec_test_secret";
+
+const sse = (text) => new ReadableStream({
+  start(controller) {
+    controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ response: text })}\n\ndata: [DONE]\n`));
+    controller.close();
+  },
+});
+
+function setup({ paywall = true, today = true, ai } = {}) {
+  const desk = fakeDesk({ today });
+  const mails = [];
+  const env = {
+    SUPPORT: desk.namespace,
+    STUDIO_AI_ENABLED: "true",
+    AI: ai || { run: async () => sse("<header>Morgenkruste</header>") },
+    CONTACT_FROM: "website@narli-digital.de",
+    CONTACT_TO: "owner@example.com",
+    MAIL: { send: async (message) => { mails.push(message); } },
+    ...(paywall ? { STRIPE_SECRET_KEY: "sk_test_123", STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET } : {}),
+  };
+  class EmailMessage { constructor(from, to, raw) { Object.assign(this, { from, to, raw }); } }
+  const call = (request) => handleStudio(request, env, origins, undefined, { EmailMessage });
+  return { desk, env, mails, call };
+}
+
+const request = (path, { method = "POST", body, cookie, from = origin, headers = {} } = {}) => new Request(`${origin}${path}`, {
+  method,
+  headers: {
+    ...(from ? { Origin: from } : {}),
+    ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+    "CF-Connecting-IP": "203.0.113.9",
+    ...(cookie ? { Cookie: cookie } : {}),
+    ...headers,
+  },
+  body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
+});
+
+const cookieOf = (response) => (response.headers.get("Set-Cookie") || "").split(";")[0];
+const create = { mode: "create", brief: "Bäckerei Morgenkruste in Potsdam mit Sauerteigbrot." };
+
+function signed(payload, secret = WEBHOOK_SECRET, t = Math.floor(Date.now() / 1000)) {
+  return `t=${t},v1=${createHmac("sha256", secret).update(`${t}.${payload}`).digest("hex")}`;
+}
+
+function webhook(call, event, secret) {
+  const payload = JSON.stringify(event);
+  return call(request("/api/website-studio/stripe-webhook", { body: payload, from: null, headers: { "Stripe-Signature": signed(payload, secret) } }));
+}
+
+const session = (project, overrides = {}) => ({
+  id: "cs_test_a1b2c3d4e5f6",
+  object: "checkout.session",
+  status: "complete",
+  payment_status: "paid",
+  client_reference_id: project,
+  currency: "eur",
+  amount_total: 3990,
+  customer_details: { email: "kunde@example.com" },
+  payment_intent: "pi_123",
+  metadata: { app: "narli-studio", project, plan: "diy", social: "" },
+  ...overrides,
+});
+
+test("three free prompts, then the project is locked; a failed AI call gives its prompt back", async () => {
+  const { call } = setup();
+  const first = await call(request("/api/website-studio", { body: create }));
+  assert.equal(first.status, 200);
+  assert.equal(await first.text(), "<header>Morgenkruste</header>");
+  const cookie = cookieOf(first);
+  assert.match(cookie, /^nd_studio=[0-9a-z]+-[0-9a-f]{12}\.[0-9a-f]{48}$/);
+  assert.match(first.headers.get("Set-Cookie"), /HttpOnly; Secure; SameSite=Lax; Domain=narli-digital\.de/);
+  assert.equal(first.headers.get("X-Studio-Left"), "2");
+  const edit = { mode: "edit", html: "<h1>Morgenkruste</h1>", instruction: "Mach es grün" };
+  assert.equal((await call(request("/api/website-studio", { body: edit, cookie }))).headers.get("X-Studio-Left"), "1");
+  assert.equal((await call(request("/api/website-studio", { body: edit, cookie }))).headers.get("X-Studio-Left"), "0");
+  const locked = await call(request("/api/website-studio", { body: edit, cookie }));
+  assert.equal(locked.status, 402);
+  assert.deepEqual(await locked.json(), { error: "locked" });
+
+  const failing = setup({ ai: { run: async () => { throw new Error("down"); } } });
+  const failed = await failing.call(request("/api/website-studio", { body: create }));
+  assert.equal(failed.status, 502);
+  const view = await (await failing.call(request("/api/website-studio/project", { method: "GET", cookie: cookieOf(failed) }))).json();
+  assert.equal(view.project.prompts, 0);
+  assert.equal(view.project.left, FREE_PROMPTS);
+});
+
+test("free prompts are also limited per IP address and day; without payment set up there is no project limit", async () => {
+  const { call } = setup({ today: (name) => !name.startsWith("studio-free:") });
+  const refused = await call(request("/api/website-studio", { body: create }));
+  assert.equal(refused.status, 402);
+  assert.deepEqual(await refused.json(), { error: "free_ip" });
+
+  const open = setup({ paywall: false });
+  let cookie = "";
+  for (let i = 0; i < FREE_PROMPTS + 2; i += 1) {
+    const response = await open.call(request("/api/website-studio", { body: create, cookie }));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("X-Studio-Left"), null);
+    cookie = cookie || cookieOf(response);
+  }
+});
+
+test("keeps the work on the server, cleaned, and gives it back", async () => {
+  const { call } = setup();
+  const cookie = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const state = {
+    versions: [{ html: "<h1 onclick=\"x()\">Morgenkruste</h1><script>bad()</script>", label: "Erster Entwurf" }],
+    current: 5,
+    chat: [{ role: "user", text: "Bäckerei" }, { role: "hacker", text: "x" }],
+    brief: "Bäckerei",
+  };
+  assert.equal((await call(request("/api/website-studio/project", { method: "PUT", body: { state }, cookie }))).status, 200);
+  const { project, offer } = await (await call(request("/api/website-studio/project", { method: "GET", cookie }))).json();
+  assert.equal(project.state.versions[0].html, "<h1>Morgenkruste</h1>");
+  assert.equal(project.state.current, 0);
+  assert.deepEqual(project.state.chat, [{ role: "user", text: "Bäckerei" }]);
+  assert.equal(project.paid, false);
+  assert.equal(project.link, null);
+  assert.deepEqual(offer, { paywall: true, free: FREE_PROMPTS, paidPrompts: PAID_PROMPTS });
+  assert.equal((await call(request("/api/website-studio/project", { method: "PUT", body: { state }, cookie, from: "https://evil.example" }))).status, 403);
+  assert.equal(cleanState(null), null);
+});
+
+test("checkout needs both consents and makes a Stripe session with the price list, VAT and the project", async (t) => {
+  const { call } = setup();
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    sent.push({ url: String(url), method: init.method, body: init.body ? decodeURIComponent(init.body) : "" });
+    if (String(url).includes("/tax_rates") && init.method === "GET") return Response.json({ data: [] });
+    if (String(url).endsWith("/tax_rates")) return Response.json({ id: "txr_19" });
+    return Response.json({ id: "cs_test_session1234", url: "https://checkout.stripe.com/c/pay/cs_test_session1234" });
+  });
+  const cookie = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const noConsent = await call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true }, cookie }));
+  assert.equal(noConsent.status, 422);
+
+  const ok = await call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true, start: true }, cookie }));
+  assert.deepEqual(await ok.json(), { url: "https://checkout.stripe.com/c/pay/cs_test_session1234" });
+  const created = sent.find((s) => s.url.endsWith("/checkout/sessions")).body;
+  const projectId = parseProjectToken(cookie.split("=")[1]).id;
+  for (const part of [
+    "mode=payment", "line_items[0][price_data][unit_amount]=3990", "line_items[0][price_data][currency]=eur",
+    "line_items[0][tax_rates][0]=txr_19", `client_reference_id=${projectId}`, "metadata[app]=narli-studio", "metadata[plan]=diy",
+    "invoice_creation[enabled]=true", "success_url=https://www.narli-digital.de/website-studio?checkout=success&session_id={CHECKOUT_SESSION_ID}",
+  ]) assert.ok(created.includes(part), part);
+  assert.ok(sent.some((s) => s.url.endsWith("/tax_rates") && s.body.includes("percentage=19") && s.body.includes("inclusive=true")));
+
+  sent.length = 0;
+  await call(request("/api/website-studio/checkout", { body: { plan: "service", social: true, terms: true, start: true }, cookie }));
+  const withSocial = sent.find((s) => s.url.endsWith("/checkout/sessions")).body;
+  for (const part of [
+    "mode=subscription", "line_items[0][price_data][unit_amount]=8990", "line_items[1][price_data][unit_amount]=2990",
+    "line_items[1][price_data][recurring][interval]=month", "line_items[2][price_data][unit_amount]=2000", "subscription_data[metadata][social]=start",
+  ]) assert.ok(withSocial.includes(part), part);
+  assert.equal(sent.some((s) => s.url.includes("/tax_rates")), false, "the tax rate is kept after the first time");
+});
+
+test("webhook: only signed events of our app with the right amount; marks paid once and tells the owner", async () => {
+  const { call, mails } = setup();
+  const first = await call(request("/api/website-studio", { body: create }));
+  const cookie = cookieOf(first);
+  const id = parseProjectToken(cookie.split("=")[1]).id;
+  const status = async () => (await (await call(request("/api/website-studio/project", { method: "GET", cookie }))).json()).project;
+
+  assert.equal((await webhook(call, { type: "checkout.session.completed", data: { object: session(id) } }, "whsec_wrong")).status, 400);
+  await webhook(call, { type: "checkout.session.completed", data: { object: session(id, { metadata: { app: "bildoria", project: id, plan: "diy" } }) } });
+  await webhook(call, { type: "checkout.session.completed", data: { object: session(id, { amount_total: 100 }) } });
+  await webhook(call, { type: "checkout.session.completed", data: { object: session(id, { payment_status: "unpaid" }) } });
+  assert.equal((await status()).paid, false);
+
+  const ok = await webhook(call, { type: "checkout.session.completed", data: { object: session(id) } });
+  assert.equal(ok.status, 200);
+  await webhook(call, { type: "checkout.session.completed", data: { object: session(id) } });
+  const paid = await status();
+  assert.equal(paid.paid, true);
+  assert.equal(paid.plan, "diy");
+  assert.equal(paid.email, "kunde@example.com");
+  assert.equal(paid.left, FREE_PROMPTS + PAID_PROMPTS - 1);
+  assert.match(paid.link, new RegExp(`/website-studio\\?projekt=${id}\\.[0-9a-f]{48}$`));
+  assert.equal(mails.length, 1, "one e-mail for one order");
+  const raw = Buffer.from(mails[0].raw.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString();
+  assert.match(raw, /Paket: Selbst gestalten/);
+  assert.match(raw, /39,90 €/);
+
+  // Paid: more prompts than the free ones.
+  const edit = { mode: "edit", html: "<h1>x</h1>", instruction: "grün" };
+  for (let i = 0; i < FREE_PROMPTS; i += 1) assert.equal((await call(request("/api/website-studio", { body: edit, cookie }))).status, 200);
+
+  await webhook(call, { type: "charge.refunded", data: { object: { refunded: true, payment_intent: "pi_123" } } });
+  assert.equal((await status()).status, "refunded");
+});
+
+test("back from Stripe before the webhook: the project page asks Stripe for the session", async (t) => {
+  const { call } = setup();
+  const cookie = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const id = parseProjectToken(cookie.split("=")[1]).id;
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.match(String(url), /\/v1\/checkout\/sessions\/cs_test_a1b2c3d4e5f6$/);
+    return Response.json(session(id, { amount_total: orderTotal("service", true), metadata: { app: "narli-studio", project: id, plan: "service", social: "start" }, subscription: "sub_1", payment_intent: null }));
+  });
+  const { project } = await (await call(request("/api/website-studio/project?checkout=success&session_id=cs_test_a1b2c3d4e5f6", { method: "GET", cookie }))).json();
+  assert.equal(project.paid, true);
+  assert.equal(project.plan, "service");
+  assert.equal(project.social, "start");
+});
+
+test("details after payment only for paid projects; a project link opens the project on another device", async () => {
+  const { call, desk, mails } = setup();
+  const cookie = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const token = parseProjectToken(cookie.split("=")[1]);
+  const details = { name: "Anna Krume", email: "Anna@Example.com", company: "Morgenkruste", domain: "morgenkruste.de", message: "Bitte Fotos einbauen", channels: ["Instagram", "MySpace"] };
+  assert.equal((await call(request("/api/website-studio/handoff", { body: details, cookie }))).status, 402);
+  await desk.stub.markStudioPaid(token.id, { plan: "service", social: "start", email: "anna@example.com", amount: orderTotal("service", true), checkoutId: "cs_x" });
+  assert.equal((await call(request("/api/website-studio/handoff", { body: { ...details, email: "kein-mail" }, cookie }))).status, 422);
+  assert.equal((await call(request("/api/website-studio/handoff", { body: details, cookie }))).status, 200);
+  const order = await desk.stub.studioOrder(token.id);
+  assert.equal(order.status, "submitted");
+  assert.deepEqual(order.handoff.channels, ["Instagram"]);
+  assert.equal(order.handoff.email, "anna@example.com");
+  assert.match(Buffer.from(mails.at(-1).raw.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString(), /Domain: morgenkruste\.de/);
+
+  const claimed = await call(request("/api/website-studio/project/claim", { body: { token: `${token.id}.${token.key}` } }));
+  assert.equal(claimed.status, 200);
+  assert.equal(cookieOf(claimed), cookie);
+  assert.equal((await claimed.json()).project.handoffSent, true);
+  assert.equal((await call(request("/api/website-studio/project/claim", { body: { token: `${token.id}.${"0".repeat(48)}` } }))).status, 404);
+});
+
+test("signatures, form encoding, details and prices", async () => {
+  const payload = '{"id":"evt_1"}';
+  assert.equal(await verifyStripeSignature(payload, signed(payload), WEBHOOK_SECRET), true);
+  assert.equal(await verifyStripeSignature(payload, signed(payload, WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 3600), WEBHOOK_SECRET), false);
+  assert.equal(await verifyStripeSignature(`${payload} `, signed(payload), WEBHOOK_SECRET), false);
+  assert.deepEqual(encodeForm({ a: [{ b: 1 }], c: { d: "x y" } }).map(decodeURIComponent), ["a[0][b]=1", "c[d]=x y"]);
+  assert.equal(cleanHandoff({ name: "A", email: "a@example.com" }).error, "name");
+  assert.equal(orderTotal("diy", true), 3990 + 4990);
+  assert.equal(SOCIAL_START.setupCents + SOCIAL_START.monthlyCents, 4990);
+
+  // The studio page shows the same prices as the price list Stripe charges.
+  const page = readFileSync(new URL("../../../website-studio.html", import.meta.url), "utf8");
+  for (const cents of [PLANS.diy.cents, PLANS.service.cents, 4990, SOCIAL_START.monthlyCents]) {
+    assert.ok(page.includes(`${(cents / 100).toFixed(2).replace(".", ",")} €`), `price ${cents} on the page`);
+  }
+});
+
+test("cancelling: the form ends the subscription at the end of the month in Stripe and confirms by e-mail", async (t) => {
+  const { call, desk, mails } = setup();
+  const cookie = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const { id } = parseProjectToken(cookie.split("=")[1]);
+  await desk.stub.markStudioPaid(id, { plan: "diy", social: "start", email: "Anna@Example.com", amount: orderTotal("diy", true), checkoutId: "cs_x", subscription: "sub_42" });
+  const sent = [];
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    sent.push({ url: String(url), method: init.method, body: init.body ? decodeURIComponent(init.body) : "" });
+    return Response.json({ id: "sub_42", cancel_at_period_end: true });
+  });
+  const form = { type: "kuendigung", name: "Anna Krume", email: "anna@example.com", contract: "Social Media Start", kind: "ordentlich", when: "next" };
+
+  assert.equal((await call(request("/api/website-studio/cancel", { body: { ...form, email: "kein-mail" } }))).status, 422);
+  assert.equal((await call(request("/api/website-studio/cancel", { body: { ...form, kind: "ausserordentlich" } }))).status, 422, "a reason is needed");
+  assert.equal((await call(request("/api/website-studio/cancel", { body: form, from: "https://evil.example" }))).status, 403);
+
+  const ok = await call(request("/api/website-studio/cancel", { body: form }));
+  assert.equal(ok.status, 200);
+  const answer = await ok.json();
+  assert.equal(answer.ok, true);
+  assert.equal(answer.confirmed, true);
+  assert.ok(answer.received.length > 8);
+  assert.deepEqual(sent.map((s) => [s.method, s.url.replace("https://api.stripe.com/v1/", "")]), [["POST", "subscriptions/sub_42"]]);
+  assert.equal(sent[0].body, "cancel_at_period_end=true");
+  assert.equal((await desk.stub.studioOrder(id)).socialStatus, "ending");
+
+  const text = (mail) => Buffer.from(mail.raw.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString();
+  const owner = mails.find((m) => m.to === "owner@example.com" && /Kündigung/.test(text(m)));
+  const customer = mails.find((m) => m.to === "anna@example.com");
+  assert.ok(owner && customer);
+  assert.match(text(owner), /davon in Stripe zum Monatsende gekündigt: 1/);
+  assert.match(text(customer), /wir haben Ihre Kündigung erhalten/);
+  assert.equal((await call(request("/api/website-studio/cancel", { body: { ...form, contract: "" } }))).status, 422, "the contract is needed");
+  assert.match(text(customer), /zum nächstmöglichen Zeitpunkt/);
+
+  // Nothing to match: still received and confirmed, the owner sorts it out by hand.
+  sent.length = 0;
+  const other = await call(request("/api/website-studio/cancel", { body: { ...form, email: "fremd@example.com", when: "2027-01-31" } }));
+  assert.equal(other.status, 200);
+  assert.equal(sent.length, 0);
+  assert.match(text(mails.at(-1)), /zum 31\.01\.2027/);
+  assert.match(text(mails.find((m) => m.to === "owner@example.com" && /fremd@example\.com/.test(text(m)))), /von Hand zuordnen/);
+
+  // A withdrawal: confirmed with the order date; the owner is told to refund.
+  const withdrawn = await call(request("/api/website-studio/cancel", { body: { type: "widerruf", name: "Bea Bauer", email: "bea@example.com", contract: "Wir gestalten für Sie", ordered: "2026-12-01" } }));
+  assert.equal(withdrawn.status, 200);
+  const confirmation = text(mails.find((m) => m.to === "bea@example.com"));
+  assert.match(confirmation, /wir haben Ihren Widerruf erhalten/);
+  assert.match(confirmation, /Bestellt am: 01\.12\.2026/);
+  assert.match(confirmation, /binnen 14 Tagen/);
+  assert.match(text(mails.find((m) => m.to === "owner@example.com" && /bea@example\.com/.test(text(m)))), /Zahlung in Stripe innerhalb von 14 Tagen erstatten/);
+});
+
+test("free projects are deleted after 90 days, paid ones stay", async () => {
+  const { sql } = fakeDesk();
+  const old = Date.now() - 91 * 86_400_000;
+  createStudioProject(sql, { id: "a1b2c3-000000000001", key: "1".repeat(48), now: old });
+  createStudioProject(sql, { id: "a1b2c3-000000000002", key: "2".repeat(48), now: old });
+  markStudioPaid(sql, "a1b2c3-000000000002", { plan: "diy", social: "", email: "", amount: 3990, checkoutId: "cs", now: old });
+  assert.equal(cleanStudioProjects(sql), 1);
+  assert.equal(studioProject(sql, "a1b2c3-000000000001", "1".repeat(48)), null);
+  assert.equal(studioProject(sql, "a1b2c3-000000000002", "2".repeat(48)).status, "paid");
+});

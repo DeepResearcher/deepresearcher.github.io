@@ -131,7 +131,7 @@ function cookieToken(request) {
   return match ? match[1] : null;
 }
 
-async function signedIn(request, env) {
+export async function signedIn(request, env) {
   const token = cookieToken(request);
   return Boolean(token && (await desk(env).hasSession(await sha256Hex(token))));
 }

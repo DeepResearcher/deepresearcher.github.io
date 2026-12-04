@@ -413,9 +413,9 @@ async function start() {
     versions = own.map((version) => ({ html: sanitizeBody(version.html), label: String(version.label || "Entwurf").slice(0, 40), own: true }));
     setVersion(Math.min(Math.max(Number(saved.current) || 0, 0), versions.length - 1));
   } else {
-    if (!chat.length) chat.push({ role: "studio", text: "Hallo! Beschreiben Sie Ihr Unternehmen in ein paar Sätzen: Name, Ort, Angebot und gewünschter Stil. Ich entwerfe daraus Ihre Website, und Sie verfeinern sie im Gespräch. Rechts sehen Sie ein Beispiel." });
+    if (!chat.length) chat.push({ role: "studio", text: "Hallo! Beschreiben Sie Ihr Unternehmen in ein paar Sätzen: Name, Ort, Angebot und gewünschter Stil. Ich entwerfe daraus Ihre Website, und Sie verfeinern sie im Gespräch. In der Vorschau sehen Sie ein Beispiel." });
     try {
-      const example = await (await fetch("/assets/website-studio/example-bakery.html")).text();
+      const example = await (await fetch("/assets/website-studio/example-bakery.html?v=2")).text();
       versions = [{ html: sanitizeBody(example), label: "Beispiel", own: false }];
       setVersion(0);
     } catch {

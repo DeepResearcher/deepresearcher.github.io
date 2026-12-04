@@ -126,7 +126,11 @@ not included.
 
 New orders, details, cancellations and withdrawals are e-mailed to `CONTACT_TO`. The orders are listed
 at `/admin/destek/studio` (same sign-in as the help chat inbox): status, customer details, the design
-with "HTML indir". Refunds after a withdrawal are made by hand in the Stripe dashboard.
+with "HTML indir". The same page counts how the studio is used (trials started in the last 24 hours, 7 and
+30 days, AI steps, free steps used up, payments; a trial starts with the first AI step) and lists the
+latest 50 free trials with the visitor's description and a link to the design. Unpaid trials are deleted
+90 days after their last change, so the totals cover about that long. Refunds after a withdrawal are
+made by hand in the Stripe dashboard.
 
 **Switching payment on.** The paywall is on only when both secrets exist (and `STUDIO_PAYWALL` is not
 `"false"`); without them the studio works as before, with prices and the offer request but no lock.

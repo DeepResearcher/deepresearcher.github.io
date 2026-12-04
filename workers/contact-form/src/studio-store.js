@@ -152,6 +152,44 @@ export function studioOrders(sql, limit = 300) {
     .map(projectView);
 }
 
+/**
+ * Numbers for the admin page. A project starts with the visitor's first AI step (or a checkout); free ones
+ * are deleted FREE_KEEP_DAYS after their last change, so the totals cover about that long.
+ */
+export function studioStats(sql, { free = 3, now = Date.now() } = {}) {
+  const r = sql
+    .exec(
+      `SELECT COUNT(*) AS projects, COALESCE(SUM(prompts), 0) AS prompts,
+         COALESCE(SUM(status = 'free' AND prompts >= ?), 0) AS locked,
+         COALESCE(SUM(status NOT IN ('free', 'refunded')), 0) AS paid,
+         COALESCE(SUM(created_at >= ?), 0) AS day, COALESCE(SUM(created_at >= ?), 0) AS week,
+         COALESCE(SUM(created_at >= ?), 0) AS month
+       FROM projects`,
+      free, now - DAY, now - 7 * DAY, now - 30 * DAY,
+    )
+    .toArray()[0];
+  return {
+    projects: r.projects, prompts: r.prompts, locked: r.locked, paid: r.paid,
+    day: r.day, week: r.week, month: r.month, keepDays: FREE_KEEP_DAYS,
+  };
+}
+
+/** The latest free projects for the admin page: when, how many AI steps, what the visitor described. */
+export function studioTrials(sql, limit = 50) {
+  return sql
+    .exec(
+      `SELECT id, created_at, updated_at, prompts, json_extract(state, '$.brief') AS brief,
+         json_array_length(state, '$.versions') AS versions
+       FROM projects WHERE status = 'free' ORDER BY created_at DESC LIMIT ?`,
+      limit,
+    )
+    .toArray()
+    .map((r) => ({
+      id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, prompts: r.prompts,
+      brief: typeof r.brief === "string" ? r.brief.slice(0, 300) : "", versions: r.versions || 0,
+    }));
+}
+
 /** One project for the admin page, with its work. */
 export function studioOrder(sql, id) {
   const r = row(sql, id);

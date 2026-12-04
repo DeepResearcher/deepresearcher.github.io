@@ -25,13 +25,13 @@ export const PLANS = {
     cents: 3990,
     label: "Selbst gestalten",
     name: "Website-Studio: Selbst gestalten",
-    description: "Freischaltung des Website-Studios, Veröffentlichung durch NARLI DIGITAL, 1 Jahr Hosting. Domain nicht enthalten.",
+    description: "Statische einseitige Website: Freischaltung des Website-Studios, Veröffentlichung durch NARLI DIGITAL, 1 Jahr Hosting. Domain nicht enthalten.",
   },
   service: {
     cents: 8990,
     label: "Wir gestalten für Sie",
     name: "Website-Studio: Wir gestalten für Sie",
-    description: "Gestaltung durch NARLI DIGITAL auf Basis Ihres Entwurfs, Veröffentlichung, 1 Jahr Hosting. Domain nicht enthalten.",
+    description: "Statische einseitige Website: Gestaltung durch NARLI DIGITAL auf Basis Ihres Entwurfs, Veröffentlichung, 1 Jahr Hosting. Domain nicht enthalten.",
   },
 };
 /** Social Media Start: 49,90 € in the first month (set-up and care), then 29,90 € a month. */

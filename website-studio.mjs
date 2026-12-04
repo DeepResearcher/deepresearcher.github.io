@@ -3,6 +3,8 @@
 // after that a package unlocks the studio, paid through Stripe: "Selbst gestalten" (39,90 €) or "Wir gestalten für Sie"
 // (89,90 €), each with an optional "Social Media Start" subscription. The work is kept on the server for the visitor's
 // cookie, so it survives the trip to Stripe and can be opened on other devices with the project link once paid.
+// "Projekt speichern" saves the projects under an e-mail address and signs in with a link (no password), so they open
+// on any device; the free steps stay without sign-in.
 // Server: workers/contact-form/src/studio.js and studio-shop.js. Preview: /studio-frame (website-studio-frame.mjs).
 import { describeElement, extractHtml, replaceElement, sanitizeBody } from "/website-studio-core.mjs?v=1";
 
@@ -55,6 +57,17 @@ const handoffIntro = $("#handoff-intro");
 const handoffChannels = $("#handoff-channels");
 const handoffMsg = $("#handoff-msg");
 const handoffSend = $("#handoff-send");
+const accountButton = $("#v0-account");
+const accountDialog = $("#account-dialog");
+const accountTitle = $("#account-title");
+const accountIntro = $("#account-intro");
+const accountOut = $("#account-out");
+const accountIn = $("#account-in");
+const accountForm = $("#account-form");
+const accountSend = $("#account-send");
+const accountMsg = $("#account-msg");
+const accountInMsg = $("#account-in-msg");
+const accountList = $("#account-projects");
 
 const startIdeas = [
   ["Bäckerei", "Wir sind die Bäckerei Morgenkruste in Potsdam. Wir backen Sauerteigbrot, Brötchen und saisonale Kuchen. Die Seite soll warm und einladend wirken."],
@@ -80,6 +93,7 @@ let pending = null;
 let offer = { paywall: false, free: 3, paidPrompts: 200 };
 let project = null; // the server's view of this visitor's project: { status, paid, plan, social, left, email, handoffSent, link }
 let syncTimer = 0;
+let account = null; // signed in: { email, projects: [{ id, paid, prompts, updatedAt, brief, versions, current }] }
 
 const hasOwn = () => versions.some((version) => version.own);
 const euro = (cents) => `${(cents / 100).toFixed(2).replace(".", ",")} €`;
@@ -668,6 +682,139 @@ handoffForm.addEventListener("submit", async (event) => {
   handoffSend.textContent = "Angaben senden";
 });
 
+// ---------- saving the project under an e-mail address, signing in with a link ----------
+
+const INTRO_OUT = accountIntro.textContent;
+
+function updateAccount() {
+  accountButton.textContent = account ? "Meine Projekte" : "Projekt speichern";
+  accountButton.title = account ? `Angemeldet als ${account.email}` : "";
+  const signedIn = Boolean(account);
+  accountOut.hidden = signedIn;
+  accountIn.hidden = !signedIn;
+  accountTitle.textContent = signedIn ? "Ihre Projekte" : "Projekt speichern";
+  accountIntro.textContent = signedIn ? `Angemeldet als ${account.email}. Ihre Projekte sind gespeichert und auf jedem Gerät abrufbar.` : INTRO_OUT;
+  if (!signedIn) return;
+  const when = (ms) => new Date(ms).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const items = account.projects.map((entry) => {
+    const item = document.createElement("li");
+    item.classList.toggle("is-current", entry.current);
+    const text = document.createElement("span");
+    text.className = "account-project";
+    const title = document.createElement("strong");
+    title.textContent = entry.brief || (entry.versions ? "Projekt ohne Beschreibung" : "Noch kein Entwurf");
+    const meta = document.createElement("small");
+    meta.textContent = `${when(entry.updatedAt)} · ${entry.paid ? "bezahlt" : `${steps(entry.prompts)} genutzt`}`;
+    text.append(title, meta);
+    let action;
+    if (entry.current) {
+      action = document.createElement("span");
+      action.className = "account-here";
+      action.textContent = "Hier geöffnet";
+    } else {
+      action = document.createElement("button");
+      action.type = "button";
+      action.className = "v0-tool";
+      action.textContent = "Öffnen";
+      action.addEventListener("click", () => openAccountProject(entry.id, action));
+    }
+    item.append(text, action);
+    return item;
+  });
+  if (!items.length) {
+    const empty = document.createElement("li");
+    empty.textContent = "Noch kein Projekt. Ihr erster Entwurf wird automatisch hier gespeichert.";
+    items.push(empty);
+  }
+  accountList.replaceChildren(...items);
+}
+
+async function loadAccount() {
+  const { ok, data } = await api("/account");
+  if (ok) account = data.account || null;
+  updateAccount();
+}
+
+async function openAccount() {
+  if (busy) return;
+  showMessage(accountMsg, "");
+  showMessage(accountInMsg, "");
+  updateAccount();
+  if (!accountDialog.open) accountDialog.showModal();
+  if (account) {
+    try { await syncNow(); await loadAccount(); } catch { /* the list as it was */ }
+  } else {
+    accountForm.elements.email.value ||= project?.email || "";
+    accountForm.elements.email.focus();
+  }
+}
+
+accountButton.addEventListener("click", openAccount);
+for (const button of document.querySelectorAll("[data-open-account]")) button.addEventListener("click", openAccount);
+for (const button of document.querySelectorAll("[data-account-close]")) button.addEventListener("click", () => accountDialog.close());
+accountDialog.addEventListener("click", (event) => { if (event.target === accountDialog) accountDialog.close(); });
+
+const accountError = (error) => ({
+  email: "Bitte prüfen Sie Ihre E-Mail-Adresse.",
+  rate: "Es wurden gerade zu viele Links angefordert. Bitte versuchen Sie es in einer Stunde noch einmal.",
+  mail: "Die E-Mail konnte gerade nicht gesendet werden. Bitte versuchen Sie es später noch einmal oder schreiben Sie uns über „Hilfe“.",
+}[error] || "Das hat leider nicht geklappt. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es noch einmal.");
+
+accountForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const email = accountForm.elements.email.value.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showMessage(accountMsg, accountError("email")); return; }
+  accountSend.disabled = true;
+  accountSend.textContent = "Wird gesendet …";
+  try {
+    await syncNow().catch(() => {});
+    const { ok, data } = await api("/login", { method: "POST", body: { email } });
+    showMessage(accountMsg, ok
+      ? `Wir haben Ihnen einen Anmelde-Link an ${email} geschickt. Er gilt ${data.minutes || 30} Minuten. Öffnen Sie ihn auf dem Gerät, auf dem Sie weiterarbeiten möchten; Ihr Projekt ist dann dort.`
+      : accountError(data.error), ok);
+  } catch {
+    showMessage(accountMsg, accountError("network"));
+  }
+  accountSend.disabled = false;
+  accountSend.textContent = "Link senden";
+});
+
+async function openAccountProject(id, button) {
+  button.disabled = true;
+  try {
+    await syncNow().catch(() => {});
+    const { ok } = await api("/account/open", { method: "POST", body: { id } });
+    if (ok) {
+      try { sessionStorage.removeItem(STORE); } catch { /* blocked */ }
+      location.reload();
+      return;
+    }
+    showMessage(accountInMsg, "Das Projekt konnte nicht geöffnet werden. Bitte laden Sie die Seite neu.");
+  } catch {
+    showMessage(accountInMsg, accountError("network"));
+  }
+  button.disabled = false;
+}
+
+$("#account-logout").addEventListener("click", async () => {
+  try {
+    await syncNow().catch(() => {});
+    await api("/logout", { method: "POST", body: {} });
+  } catch { /* signed out here anyway */ }
+  try { sessionStorage.removeItem(STORE); } catch { /* blocked */ }
+  location.reload();
+});
+
+/** The link from the e-mail (/website-studio#anmelden=<token>): signs in and opens the project. */
+async function confirmLogin(token) {
+  const { ok, data } = await api("/login/confirm", { method: "POST", body: { token } });
+  if (!ok) return false;
+  if (data.offer) offer = { ...offer, ...data.offer };
+  project = data.project || null;
+  account = data.account || null;
+  return true;
+}
+
 // ---------- keeping the work: in this tab and on the server ----------
 
 function snapshot() {
@@ -738,7 +885,8 @@ async function start() {
   const back = params.get("checkout");
   const sessionId = params.get("session_id") || "";
   const token = params.get("projekt") || "";
-  if (back || token) history.replaceState(null, "", location.pathname + location.hash);
+  const loginToken = (location.hash.match(/^#anmelden=([0-9a-f]{48})$/) || [])[1] || "";
+  if (back || token || loginToken) history.replaceState(null, "", location.pathname + (loginToken ? "" : location.hash));
 
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(STORE)); } catch { saved = null; }
@@ -748,10 +896,14 @@ async function start() {
   for (const field of channels.querySelectorAll("input")) field.checked = checked.has(field.value);
 
   let claimed = false;
+  let signedIn = null; // true or false after a sign-in link
   try {
+    if (loginToken) signedIn = await confirmLogin(loginToken);
     claimed = token ? await claimProject(token) : false;
-    if (!claimed) await loadProject(back === "success" ? sessionId : "");
+    if (!claimed && !signedIn) await loadProject(back === "success" ? sessionId : "");
+    if (!signedIn) await loadAccount();
   } catch { /* offline or the API is down: the studio still works in this tab */ }
+  updateAccount();
 
   // The server's copy wins (it is what was paid for and what other devices see); else this tab's.
   const fromServer = project?.state && restore(project.state);
@@ -778,6 +930,11 @@ async function start() {
 
   if (token && !claimed) addMessage("studio", "Dieser Projekt-Link ist ungültig oder abgelaufen. Prüfen Sie den Link oder schreiben Sie uns über „Hilfe“.");
   if (claimed) addMessage("studio", "Ihr Projekt ist geöffnet. Sie können hier weiterarbeiten.");
+  if (signedIn === false) addMessage("studio", "Dieser Anmelde-Link ist abgelaufen oder wurde schon benutzt. Fordern Sie unter „Projekt speichern“ einen neuen an.");
+  if (signedIn && account) {
+    const others = account.projects.length - (project ? 1 : 0);
+    addMessage("studio", `Sie sind angemeldet als ${account.email}. ${project ? "Ihr Projekt ist geöffnet und gespeichert." : "Ihr erster Entwurf wird automatisch unter dieser Adresse gespeichert."}${others > 0 ? ` Weitere Projekte finden Sie unter „Meine Projekte“.` : ""}`);
+  }
   if (back === "cancel") addMessage("studio", "Die Zahlung wurde abgebrochen. Ihr Entwurf ist weiter gespeichert; Sie können jederzeit unter „Website fertigstellen“ fortfahren.");
   if (back === "success") await afterPayment(sessionId);
 }

@@ -1,6 +1,8 @@
 // Website-Studio projects in the SupportDesk Durable Object (SQLite): one project per visitor, kept by
 // a cookie. It counts the AI prompts (3 free, more after payment), keeps the work (versions, chat),
-// the order after a Stripe payment and the details the customer sends us afterwards.
+// the order after a Stripe payment and the details the customer sends us afterwards. A visitor may save projects
+// under an e-mail address and sign in with a link (studio-account.js): `studio_owners` maps projects to addresses,
+// `studio_logins` keeps the links and sessions as SHA-256 hashes only.
 // Plain functions on a `sql` handle (ctx.storage.sql), so the Node tests run the same code on node:sqlite.
 import { DAY, safeEqual } from "./support-core.js";
 
@@ -19,6 +21,11 @@ export const STUDIO_TABLES = `
   );
   CREATE INDEX IF NOT EXISTS projects_status ON projects (status, updated_at);
   CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS studio_owners (project_id TEXT PRIMARY KEY, email TEXT NOT NULL, at INTEGER NOT NULL);
+  CREATE INDEX IF NOT EXISTS studio_owners_email ON studio_owners (email);
+  CREATE TABLE IF NOT EXISTS studio_logins (
+    hash TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL
+  );
 `;
 
 const parse = (text) => {
@@ -163,13 +170,14 @@ export function studioStats(sql, { free = 3, now = Date.now() } = {}) {
          COALESCE(SUM(status = 'free' AND prompts >= ?), 0) AS locked,
          COALESCE(SUM(status NOT IN ('free', 'refunded')), 0) AS paid,
          COALESCE(SUM(created_at >= ?), 0) AS day, COALESCE(SUM(created_at >= ?), 0) AS week,
-         COALESCE(SUM(created_at >= ?), 0) AS month
+         COALESCE(SUM(created_at >= ?), 0) AS month,
+         (SELECT COUNT(*) FROM studio_owners) AS saved
        FROM projects`,
       free, now - DAY, now - 7 * DAY, now - 30 * DAY,
     )
     .toArray()[0];
   return {
-    projects: r.projects, prompts: r.prompts, locked: r.locked, paid: r.paid,
+    projects: r.projects, prompts: r.prompts, locked: r.locked, paid: r.paid, saved: r.saved,
     day: r.day, week: r.week, month: r.month, keepDays: FREE_KEEP_DAYS,
   };
 }
@@ -178,15 +186,16 @@ export function studioStats(sql, { free = 3, now = Date.now() } = {}) {
 export function studioTrials(sql, limit = 50) {
   return sql
     .exec(
-      `SELECT id, created_at, updated_at, prompts, json_extract(state, '$.brief') AS brief,
-         json_array_length(state, '$.versions') AS versions
-       FROM projects WHERE status = 'free' ORDER BY created_at DESC LIMIT ?`,
+      `SELECT p.id, p.created_at, p.updated_at, p.prompts, json_extract(p.state, '$.brief') AS brief,
+         json_array_length(p.state, '$.versions') AS versions, o.email AS owner
+       FROM projects p LEFT JOIN studio_owners o ON o.project_id = p.id
+       WHERE p.status = 'free' ORDER BY p.created_at DESC LIMIT ?`,
       limit,
     )
     .toArray()
     .map((r) => ({
       id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, prompts: r.prompts,
-      brief: typeof r.brief === "string" ? r.brief.slice(0, 300) : "", versions: r.versions || 0,
+      brief: typeof r.brief === "string" ? r.brief.slice(0, 300) : "", versions: r.versions || 0, owner: r.owner || "",
     }));
 }
 
@@ -211,10 +220,70 @@ export function setStudioSetting(sql, name, value) {
   return true;
 }
 
-/** Daily: free projects nobody touched for FREE_KEEP_DAYS. */
+/** Daily: free projects nobody touched for FREE_KEEP_DAYS (with their address), expired sign-in links and sessions. */
 export function cleanStudioProjects(sql, now = Date.now()) {
   const cutoff = now - FREE_KEEP_DAYS * DAY;
   const old = sql.exec("SELECT COUNT(*) AS n FROM projects WHERE status = 'free' AND updated_at < ?", cutoff).toArray()[0].n;
   sql.exec("DELETE FROM projects WHERE status = 'free' AND updated_at < ?", cutoff);
+  sql.exec("DELETE FROM studio_owners WHERE project_id NOT IN (SELECT id FROM projects)");
+  sql.exec("DELETE FROM studio_logins WHERE expires_at < ?", now);
   return old;
+}
+
+// ---------- saving projects under an e-mail address, signing in with a link ----------
+
+/** A sign-in link (kind "link", once) or session (kind "session"); `projectId` is the project the link was asked for from. */
+export function saveStudioLogin(sql, { hash, kind, email, projectId = "", expiresAt }) {
+  sql.exec("INSERT OR REPLACE INTO studio_logins (hash, kind, email, project_id, expires_at) VALUES (?, ?, ?, ?, ?)", hash, kind, email, projectId, expiresAt);
+  return true;
+}
+
+/** Uses a sign-in link once: {email, projectId} while it is valid, else null. */
+export function useStudioLink(sql, hash, now = Date.now()) {
+  const r = sql.exec("SELECT email, project_id, expires_at FROM studio_logins WHERE hash = ? AND kind = 'link'", hash).toArray()[0];
+  sql.exec("DELETE FROM studio_logins WHERE hash = ? AND kind = 'link'", hash);
+  return r && r.expires_at > now ? { email: r.email, projectId: r.project_id } : null;
+}
+
+/** The address of a valid session, else null. */
+export function studioSessionEmail(sql, hash, now = Date.now()) {
+  const r = sql.exec("SELECT email, expires_at FROM studio_logins WHERE hash = ? AND kind = 'session'", hash).toArray()[0];
+  return r && r.expires_at > now ? r.email : null;
+}
+
+export function endStudioSession(sql, hash) {
+  sql.exec("DELETE FROM studio_logins WHERE hash = ? AND kind = 'session'", hash);
+  return true;
+}
+
+/**
+ * Saves a project under an address; with `key`, only if it is the project's key. A project already saved under
+ * another address stays there. True when the project is (now) saved under this address.
+ */
+export function attachStudioProject(sql, id, email, { key = null, now = Date.now() } = {}) {
+  const r = id ? row(sql, id) : null;
+  if (!r || (key !== null && !safeEqual(r.key, key))) return false;
+  sql.exec("INSERT OR IGNORE INTO studio_owners (project_id, email, at) VALUES (?, ?, ?)", id, email, now);
+  return sql.exec("SELECT email FROM studio_owners WHERE project_id = ?", id).toArray()[0]?.email === email;
+}
+
+/**
+ * The projects of an address, last changed first: the ones saved under it and the paid ones ordered with it
+ * (Stripe's e-mail). With the key, for opening one on this device; the browser never gets the keys of the list.
+ */
+export function studioAccountProjects(sql, email, limit = 20) {
+  return sql
+    .exec(
+      `SELECT p.id, p.key, p.status, p.prompts, p.plan, p.updated_at, json_extract(p.state, '$.brief') AS brief,
+         json_array_length(p.state, '$.versions') AS versions
+       FROM projects p LEFT JOIN studio_owners o ON o.project_id = p.id
+       WHERE o.email = ? OR (p.status != 'free' AND lower(p.email) = ?)
+       ORDER BY p.updated_at DESC LIMIT ?`,
+      email, email, limit,
+    )
+    .toArray()
+    .map((r) => ({
+      id: r.id, key: r.key, status: r.status, prompts: r.prompts, plan: r.plan, updatedAt: r.updated_at,
+      brief: typeof r.brief === "string" ? r.brief.slice(0, 160) : "", versions: r.versions || 0,
+    }));
 }

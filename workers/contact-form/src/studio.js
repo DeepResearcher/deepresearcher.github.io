@@ -6,11 +6,13 @@
 //   GET  /studio-frame                  the preview frame (Tailwind in the browser, no inline scripts)
 //   GET  /studio-frame?d=<id>&k=<key>   a saved design, for the owner and the customer
 //   …/project, /checkout, /handoff, /stripe-webhook: the visitor's project and payment (studio-shop.js)
+//   …/login, /account, /logout: saving projects under an e-mail address, sign-in by link (studio-account.js)
 // Every AI call passes limits counted in the SupportDesk Durable Object: per hashed IP address and hour,
 // per project (FREE_PROMPTS before payment, when payment is on), and for free prompts in total per day
 // (STUDIO_DAILY_LIMIT) and per IP address and day.
 import { desk } from "./desk.js";
 import { MAX_PAGE_HTML, MAX_PART_HTML, stripDesign } from "./studio-html.js";
+import { handleStudioAccount } from "./studio-account.js";
 import { chargePrompt, freeIpAllowed, handleStudioShop } from "./studio-shop.js";
 import { isToken, newToken, randomHex, sha256Hex } from "./support-core.js";
 
@@ -227,6 +229,8 @@ export async function handleStudio(request, env, allowedOrigins, ctx, deps) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "") || "/";
 
+  const signIn = await handleStudioAccount(request, env, deps, allowedOrigins);
+  if (signIn) return signIn;
   const shop = await handleStudioShop(request, env, ctx, deps, allowedOrigins);
   if (shop) return shop;
 

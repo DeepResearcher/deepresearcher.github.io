@@ -1,4 +1,4 @@
-// Website-Studio (/website-entwurf): describe a business, watch the AI build the page, change it by
+// Website-Studio (/website-studio, a page of its own): describe a business, watch the AI build the page, change it by
 // chat or by clicking an element, switch versions, look at the code, request an offer for it.
 // Server: workers/contact-form/src/studio.js. Preview: /studio-frame (website-studio-frame.mjs).
 import { describeElement, extractHtml, replaceElement, sanitizeBody } from "/website-studio-core.mjs?v=1";
@@ -25,6 +25,8 @@ const progressText = $("#v0-progress-text");
 const code = $("#v0-code");
 const codeText = $("#v0-code-text");
 const request = $("#request");
+const packageDialog = $("#package-dialog");
+const openPackage = $("#open-package");
 const requestHint = $("#request-hint");
 const channels = $("#package-channels");
 const packageOptions = new Map(Array.from(document.querySelectorAll('[name="package-option"]'), (field) => [field.value, field]));
@@ -253,6 +255,7 @@ function setBusy(on, text = "") {
   progress.hidden = !on;
   progressText.textContent = text;
   app.toggleAttribute("aria-busy", on);
+  updateRequest();
 }
 
 form.addEventListener("submit", async (event) => {
@@ -322,6 +325,7 @@ input.addEventListener("keydown", (event) => {
 function updateRequest() {
   const own = versions.some((version) => version.own);
   request.disabled = !own || busy;
+  if (openPackage) openPackage.disabled = busy;
   requestHint.textContent = own
     ? "Ihr Entwurf und Ihre Auswahl werden in die unverbindliche Anfrage übernommen."
     : "Erstellen Sie oben zuerst Ihren Entwurf.";
@@ -370,6 +374,7 @@ request.addEventListener("click", async () => {
   const company = (versions[current].html.match(/<(?:header|nav)[\s\S]*?>([^<]{2,60})</i)?.[1] || "").trim();
   try {
     sessionStorage.setItem("nd-website-draft", JSON.stringify({ company, message, businessPackage: true }));
+    packageDialog?.close();
     document.dispatchEvent(new CustomEvent("nd:website-draft-request"));
   } catch {
     const mail = new URL("mailto:info@narli-digital.de");
@@ -421,6 +426,19 @@ async function start() {
   renderLog();
   renderChips();
 }
+
+// The package dialog and "Neu beginnen" in the top bar.
+openPackage?.addEventListener("click", () => {
+  updateRequest();
+  packageDialog.showModal();
+});
+for (const button of document.querySelectorAll("[data-package-close]")) button.addEventListener("click", () => packageDialog.close());
+packageDialog?.addEventListener("click", (event) => { if (event.target === packageDialog) packageDialog.close(); });
+$("#v0-new")?.addEventListener("click", () => {
+  if (versions.some((version) => version.own) && !confirm("Neu beginnen? Ihr aktueller Entwurf in diesem Tab wird verworfen.")) return;
+  try { sessionStorage.removeItem(STORE); } catch { /* blocked */ }
+  location.reload();
+});
 
 // The site header on this page (the other service pages get this from landing-pages.js).
 const menuToggle = $(".menu-toggle");

@@ -29,8 +29,8 @@
   <link rel="stylesheet" href="/cookie-consent.css?v=20261115-1">
   <link rel="stylesheet" href="/light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="/support-chat.css?v=20261130-1">
-  <link rel="stylesheet" href="/website-studio.css?v=3">
-  <script type="module" src="/website-studio.mjs?v=2"></script>
+    <link rel="stylesheet" href="/website-studio.css?v=5">
+  <script src="/website-entwurf.js?v=1" defer></script>
   <script src="/contact-form.js?v=20261204-1" defer></script>
   <script src="/cookie-consent.js?v=20261115-2" defer></script>
   <script src="/support-chat.js?v=20261204-1" defer></script>
@@ -73,7 +73,7 @@
           <h1>Sehen Sie Ihre neue Website, bevor wir sie bauen.</h1>
           <p>Beschreiben Sie Ihr Unternehmen in ein paar Sätzen. Eine KI entwirft daraus Ihre Website, und Sie sehen sie live entstehen. Ändern Sie alles im Gespräch oder per Klick auf einen Bereich. Danach erhalten Sie ein unverbindliches Angebot, und wir setzen Ihre Website in 3 Tagen um.</p>
           <div class="hero-actions">
-            <a class="button button-primary" href="#studio" data-studio-start>Jetzt Entwurf erstellen</a>
+            <a class="button button-primary" href="/website-studio">Studio öffnen</a>
             <a class="button button-secondary" href="#ablauf">So funktioniert es</a>
           </div>
         </div>
@@ -87,65 +87,6 @@
             <li>Fertige Website in 3 Tagen</li>
           </ul>
         </aside>
-      </div>
-    </section>
-
-    <section class="section section-light studio-section" id="studio" aria-labelledby="studio-title">
-      <div class="studio studio-wide" id="v0-app" data-state="start">
-        <div class="studio-heading">
-          <h2 id="studio-title">Ihr Website-Studio</h2>
-          <p>Beschreiben Sie Ihr Unternehmen. Die KI entwirft Ihre Seite, Sie verfeinern sie im Gespräch oder per Klick auf einen Bereich.</p>
-        </div>
-        <div class="v0">
-          <aside class="v0-chat" aria-label="Gespräch mit dem Studio">
-            <div class="v0-chat-head">
-              <strong>Gespräch</strong>
-              <label class="v0-version"><span>Version</span> <select id="v0-versions" disabled aria-label="Version auswählen"></select></label>
-            </div>
-            <ol class="v0-log" id="v0-log" aria-live="polite"></ol>
-            <div class="v0-selection" id="v0-selection" hidden>
-              <span id="v0-selection-label"></span>
-              <button type="button" id="v0-selection-clear" aria-label="Auswahl aufheben">&times;</button>
-            </div>
-            <form class="v0-composer" id="v0-form">
-              <label class="sr-only" for="v0-input">Ihre Nachricht an das Studio</label>
-              <textarea id="v0-input" rows="3" maxlength="1200" placeholder="Beschreiben Sie Ihr Unternehmen: Name, Ort, Angebot, gewünschter Stil …"></textarea>
-              <div class="v0-composer-bar">
-                <div class="v0-chips" id="v0-chips" role="group" aria-label="Vorschläge"></div>
-                <button type="submit" class="v0-send" id="v0-send">Erstellen</button>
-              </div>
-            </form>
-            <p class="v0-privacy">Bitte nur öffentliche Angaben verwenden. <a href="/datenschutz#website-entwurf">Datenschutz</a></p>
-          </aside>
-          <section class="v0-canvas" aria-label="Vorschau Ihrer Website">
-            <div class="v0-toolbar">
-              <div class="v0-tabs" role="tablist" aria-label="Ansicht">
-                <button type="button" role="tab" aria-selected="true" data-tab="preview">Vorschau</button>
-                <button type="button" role="tab" aria-selected="false" data-tab="code">Code</button>
-              </div>
-              <div class="v0-tools">
-                <button type="button" class="v0-tool" id="v0-select" aria-pressed="false">Element auswählen</button>
-                <div class="v0-devices" role="group" aria-label="Gerät">
-                  <button type="button" data-device="desktop" aria-pressed="true">Desktop</button>
-                  <button type="button" data-device="tablet" aria-pressed="false">Tablet</button>
-                  <button type="button" data-device="mobile" aria-pressed="false">Handy</button>
-                </div>
-                <button type="button" class="v0-tool" id="v0-full">Vollbild</button>
-              </div>
-            </div>
-            <div class="v0-stage" id="v0-stage" data-device="desktop">
-              <div class="v0-viewport">
-                <iframe id="v0-frame" src="/studio-frame" sandbox="allow-scripts allow-same-origin" title="Vorschau Ihrer Website"></iframe>
-              </div>
-              <div class="v0-progress" id="v0-progress" hidden role="status"><span class="v0-spinner" aria-hidden="true"></span><span id="v0-progress-text"></span></div>
-            </div>
-            <div class="v0-code" id="v0-code" hidden>
-              <div class="v0-code-bar"><span>HTML mit Tailwind CSS</span><button type="button" class="v0-tool" id="v0-copy">Kopieren</button></div>
-              <pre tabindex="0"><code id="v0-code-text"></code></pre>
-            </div>
-          </section>
-        </div>
-        <p class="draft-note">Alle Texte sind Entwürfe. Vor der Veröffentlichung prüfen und ergänzen wir sie mit Ihnen, zusammen mit Ihren Bildern, Kontaktdaten, Impressum und Datenschutz.</p>
       </div>
     </section>
 
@@ -164,34 +105,20 @@
       </div>
     </section>
 
-    <section class="section section-light studio-package-section" id="paket">
-      <div class="studio studio-narrow">
-        <section class="package" id="business-paket" aria-labelledby="package-title">
-          <div class="package-heading">
-            <div><h2 id="package-title">Ihr Business-Paket</h2><p>Eine Website, passende Social-Media-Profile und persönliche Betreuung. Wählen Sie, was Sie brauchen.</p></div>
-            <a class="service-link" href="mailto:info@narli-digital.de" data-open-chat>Fragen zum Paket?</a>
-          </div>
-          <fieldset class="package-options">
-            <legend>Leistungen für Ihr Unternehmen</legend>
-            <div class="package-grid">
-              <div class="package-item package-base"><div><strong>Website</strong><span>Im Paket enthalten</span></div><p>Website mit mehreren Seiten, eigener Domain und geschäftlicher E-Mail.</p></div>
-              <label class="package-item"><span class="package-item-title"><input type="checkbox" name="package-option" value="setup" checked><strong>Social Media einrichten</strong></span><span class="package-item-copy">Neue Profile für Ihr Unternehmen einrichten und mit Ihrer Website verknüpfen.</span></label>
-              <label class="package-item"><span class="package-item-title"><input type="checkbox" name="package-option" value="management" checked><strong>Social Media betreuen</strong></span><span class="package-item-copy">Bestehende oder neue Profile pflegen, Beiträge planen und Inhalte abstimmen.</span></label>
-              <label class="package-item"><span class="package-item-title"><input type="checkbox" name="package-option" value="support" checked><strong>Website &amp; Support</strong></span><span class="package-item-copy">Persönliche Hilfe nach dem Start, etwa für technische Fragen und Änderungen.</span></label>
-            </div>
-          </fieldset>
-          <fieldset id="package-channels" class="package-channels">
-            <legend>Gewünschte Kanäle <span>(optional)</span></legend>
-            <label><input type="checkbox" name="package-channel" value="Instagram">Instagram</label>
-            <label><input type="checkbox" name="package-channel" value="Facebook">Facebook</label>
-            <label><input type="checkbox" name="package-channel" value="LinkedIn">LinkedIn</label>
-            <label><input type="checkbox" name="package-channel" value="TikTok">TikTok</label>
-          </fieldset>
-          <div class="request-bar">
-            <p id="request-hint">Erstellen Sie oben einen Entwurf für Ihre Anfrage.</p>
-            <button type="button" class="primary" id="request" aria-describedby="request-hint" disabled>Business-Paket anfragen</button>
-          </div>
-        </section>
+    <section class="section section-light" id="paket" aria-labelledby="paket-title">
+      <div class="container">
+        <div class="section-heading">
+          <span class="section-kicker">Business-Paket</span>
+          <h2 id="paket-title">Website, Social Media und Betreuung aus einer Hand.</h2>
+          <p>Im Studio wählen Sie, was Sie zusätzlich zur Website brauchen. Ihr Entwurf und Ihre Auswahl gehen in eine unverbindliche Anfrage.</p>
+        </div>
+        <div class="integration-grid">
+          <article class="integration-card"><span class="deliverable-number">01</span><h3>Website</h3><p>Mehrere Seiten, eigene Domain und geschäftliche E-Mail-Adressen, optimiert für Smartphone, Tablet und PC.</p></article>
+          <article class="integration-card"><span class="deliverable-number">02</span><h3>Social Media einrichten</h3><p>Neue Profile für Ihr Unternehmen, passend zu Ihrer Website, zum Beispiel auf Instagram, Facebook, LinkedIn oder TikTok.</p></article>
+          <article class="integration-card"><span class="deliverable-number">03</span><h3>Social Media betreuen</h3><p>Wir pflegen Ihre Profile, planen Beiträge und halten Inhalte aktuell.</p></article>
+          <article class="integration-card"><span class="deliverable-number">04</span><h3>Website &amp; Support</h3><p>Persönliche Hilfe nach dem Start, etwa bei Änderungen, Fragen und Technik.</p></article>
+        </div>
+        <p class="studio-landing-cta"><a class="button button-primary" href="/website-studio">Studio öffnen</a></p>
       </div>
     </section>
 

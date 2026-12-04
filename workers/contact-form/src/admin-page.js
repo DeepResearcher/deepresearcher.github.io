@@ -11,7 +11,7 @@ const page = (title, body, { script = false } = {}) => `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>${escapeHtml(title)} · NARLI DIGITAL</title>
-<link rel="stylesheet" href="/admin/destek/app.css?v=1">
+<link rel="stylesheet" href="/admin/destek/app.css?v=2">
 ${script ? '<script src="/admin/destek/app.js?v=1" defer></script>' : ""}
 </head>
 <body>
@@ -51,7 +51,7 @@ ${brand}
 export function inboxPage() {
   return page("Sohbet kutusu", `<header class="top">
 ${brand}
-<form method="post" action="/admin/destek/logout"><button type="submit" class="ghost">Çıkış</button></form>
+<div class="top-actions"><a href="/admin/destek/studio">Website-Studio siparişleri</a><form method="post" action="/admin/destek/logout"><button type="submit" class="ghost">Çıkış</button></form></div>
 </header>
 <main class="inbox">
 <section class="list" aria-label="Sohbetler"><p class="hint" id="list-empty">Henüz sohbet yok.</p><ul id="threads"></ul></section>
@@ -72,6 +72,7 @@ button:disabled{opacity:.6;cursor:default}
 .narrow{max-width:460px;margin:12vh auto;}
 .narrow h1{margin:14px 0 8px;font-size:24px}
 .top{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;background:#fff;border-bottom:1px solid #dfe6ef}
+.top-actions{display:flex;align-items:center;gap:16px}.top-actions a{font-weight:600;text-decoration:none}
 .inbox{display:grid;grid-template-columns:minmax(260px,340px) 1fr;gap:16px;padding:16px;height:calc(100vh - 66px)}
 .list,.thread{background:#fff;border:1px solid #dfe6ef;border-radius:16px;overflow:auto}
 .list ul{list-style:none;margin:0;padding:6px}

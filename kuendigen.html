@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <!-- Fallback for hosts that ignore _headers (e.g. a GitHub Pages mirror); meta CSP can't cover frame-ancestors/report-*. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' https://www.googletagmanager.com https://www.googleadservices.com https://www.google.com; style-src 'self'; img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com https://*.g.doubleclick.net https://*.google.com https://*.google.de https://www.googleadservices.com https://pagead2.googlesyndication.com; font-src 'self'; connect-src 'self' https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://analytics.google.com https://*.g.doubleclick.net https://ad.doubleclick.net https://*.google.com https://*.google.de https://www.googleadservices.com https://pagead2.googlesyndication.com; frame-src 'self' https://www.googletagmanager.com; upgrade-insecure-requests">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Kündigen Sie hier Ihren Vertrag mit NARLI DIGITAL, zum Beispiel Social Media Start.">
+  <meta name="robots" content="index,follow">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="canonical" href="https://www.narli-digital.de/kuendigen">
+  <title>Verträge hier kündigen: NARLI DIGITAL</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="legal.css?v=20260723-1">
+  <link rel="stylesheet" href="legal-form.css?v=1">
+  <link rel="stylesheet" href="cookie-consent.css?v=20261115-1">
+  <link rel="stylesheet" href="light-theme.css?v=20261126-1">
+  <link rel="stylesheet" href="support-chat.css?v=20261130-1">
+  <script src="cookie-consent.js?v=20261115-2" defer></script>
+  <script src="support-chat.js?v=20261130-1" defer></script>
+  <script type="module" src="legal-form.mjs?v=1"></script>
+</head>
+<body class="legal-page">
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="NARLI DIGITAL Startseite">
+        <span class="brand-mark" aria-hidden="true"><img src="assets/brand-mark.svg" alt=""></span>
+        <span class="brand-text"><strong>NARLI</strong><span>DIGITAL</span></span>
+      </a>
+      <nav class="primary-nav" aria-label="Hauptnavigation">
+        <a href="/">Startseite</a>
+        <a href="/digital-outputs">Digital Outputs</a>
+        <a href="/#collaborate">Kontakt</a>
+      </nav>
+      <div></div>
+    </div>
+  </header>
+
+  <main class="legal-main">
+    <div class="legal-shell">
+      <header class="legal-hero">
+        <span class="section-kicker">Kündigung</span>
+        <h1>Verträge hier kündigen</h1>
+        <p>Hier kündigen Sie einen Vertrag mit NARLI DIGITAL, zum Beispiel Ihr Abonnement Social Media Start. Sie erhalten sofort eine Bestätigung per E-Mail.</p>
+      </header>
+
+      <article class="legal-content">
+        <section>
+          <form class="notice-form" id="notice-form" data-notice="kuendigung" novalidate>
+            <fieldset class="legal-choice">
+              <legend>Art der Kündigung</legend>
+              <label><input type="radio" name="kind" value="ordentlich" checked> Ordentliche Kündigung</label>
+              <label><input type="radio" name="kind" value="ausserordentlich"> Außerordentliche Kündigung aus wichtigem Grund</label>
+            </fieldset>
+            <label class="legal-field" data-reason hidden><span>Grund der außerordentlichen Kündigung</span><textarea name="reason" rows="3" maxlength="2000"></textarea></label>
+            <label class="legal-field"><span>Ihr Name</span><input name="name" type="text" autocomplete="name" required maxlength="120"></label>
+            <label class="legal-field"><span>E-Mail-Adresse</span><input name="email" type="email" autocomplete="email" required maxlength="200"><small>Hierhin senden wir die Bestätigung. Am besten die Adresse aus Ihrer Bestellung.</small></label>
+            <label class="legal-field"><span>Welcher Vertrag?</span><select name="contract" required><option>Social Media Start (Abonnement)</option><option>Website-Hosting</option><option>Anderer Vertrag mit NARLI DIGITAL</option></select></label>
+            <label class="legal-field"><span>Vertragsnummer oder Projekt-Link (optional)</span><input name="reference" type="text" maxlength="300"><small>Zum Beispiel die Rechnungsnummer oder der Link zu Ihrem Projekt im Website-Studio.</small></label>
+            <fieldset class="legal-choice">
+              <legend>Zu welchem Zeitpunkt?</legend>
+              <label><input type="radio" name="when-choice" value="next" checked> Zum nächstmöglichen Zeitpunkt</label>
+              <label><input type="radio" name="when-choice" value="date"> Zu einem bestimmten Datum</label>
+              <input class="legal-date" name="when" type="date" data-date hidden aria-label="Datum der Kündigung">
+            </fieldset>
+            <p class="notice-msg" id="notice-msg" role="alert" hidden></p>
+            <button type="submit" class="legal-button legal-submit">jetzt kündigen</button>
+          </form>
+          <div class="notice-result" id="notice-result" hidden tabindex="-1">
+            <h2 id="notice-result-title"></h2>
+            <p id="notice-result-text"></p>
+            <dl id="notice-result-facts"></dl>
+            <p><button type="button" class="legal-button" data-print>Bestätigung drucken oder als PDF speichern</button></p>
+          </div>
+        </section>
+
+        <section>
+          <h2>Gut zu wissen</h2>
+          <p>Social Media Start endet zum Ende des bereits bezahlten Monats; danach buchen wir nichts mehr ab. Sie können auch per E-Mail an <a href="mailto:info@narli-digital.de">info@narli-digital.de</a> kündigen. Wie wir Ihre Angaben verarbeiten, steht in der <a href="/datenschutz#website-entwurf">Datenschutzerklärung</a>.</p>
+        </section>
+
+        <a class="legal-back" href="/website-studio">← Zurück zum Website-Studio</a>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div><a class="brand footer-brand" href="/"><span class="brand-mark" aria-hidden="true"><img src="assets/brand-mark.svg" alt=""></span><span class="brand-text"><strong>NARLI</strong><span>DIGITAL</span></span></a><p>Digital Outputs for European Projects</p></div>
+      <div class="footer-links"><a href="/">Startseite</a><a href="/digital-outputs">Digital Outputs</a><a href="/impressum">Impressum</a><a href="/datenschutz">Datenschutz</a></div>
+      <div class="footer-meta"><span>Berlin / Brandenburg · Europe</span><span><a href="mailto:info@narli-digital.de">info@narli-digital.de</a></span><span>© 2026 NARLI DIGITAL</span><span><button type="button" class="cookie-settings-link" data-cookie-settings>Cookie-Einstellungen</button></span></div>
+    </div>
+  </footer>
+</body>
+</html>

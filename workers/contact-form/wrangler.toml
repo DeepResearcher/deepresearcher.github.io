@@ -31,10 +31,14 @@ routes = [
 CONTACT_FROM = "website@narli-digital.de"
 # Website-Studio with Workers AI (src/studio.js): DeepSeek V4.1 Flash writes the pages (Llama 3.3 70B
 # if it fails). Every call has to pass the limits in the SupportDesk Durable Object: 20 per IP address
-# and hour, STUDIO_DAILY_LIMIT for everyone per day. A call costs at most about 1 cent; 80 calls a
-# day stay below about 15 EUR a month. "false" switches the AI off.
+# and hour, STUDIO_DAILY_LIMIT free calls for everyone per day. A call costs at most about 1 cent; 80 calls
+# a day stay below about 15 EUR a month. "false" switches the AI off.
 STUDIO_AI_ENABLED = "true"
 STUDIO_DAILY_LIMIT = "80"
+# Three free AI steps per project, then payment through Stripe (src/studio-shop.js). Works only once the
+# secrets STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set in the Cloudflare dashboard; "false" switches
+# the lock and the payment off (the studio then works as before, with the offer request).
+STUDIO_PAYWALL = "true"
 # Where visitors' replies to our help-chat answers go (forwarded to the inbox by src/inbox.js).
 REPLY_TO = "info@narli-digital.de"
 

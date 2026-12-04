@@ -136,7 +136,7 @@ const mailDate = (date) =>
 
 const wrapBase64 = (text) => base64(text).replace(/.{1,76}/g, "$&\r\n");
 
-function plainMail({ from, fromName, to, replyTo, subject, body, date = new Date(), id = crypto.randomUUID() }) {
+export function plainMail({ from, fromName, to, replyTo, subject, body, date = new Date(), id = crypto.randomUUID() }) {
   const headers = [
     `From: ${encodeHeader(fromName)} <${from}>`,
     `To: <${to}>`,

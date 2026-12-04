@@ -116,7 +116,19 @@
   </url>
   <url>
     <loc>https://www.narli-digital.de/datenschutz</loc>
-    <lastmod>2026-07-23</lastmod>
+    <lastmod>2026-12-04</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://www.narli-digital.de/agb</loc>
+    <lastmod>2026-12-04</lastmod>
+    <changefreq>yearly</changefreq>
+    <priority>0.3</priority>
+  </url>
+  <url>
+    <loc>https://www.narli-digital.de/widerruf</loc>
+    <lastmod>2026-12-04</lastmod>
     <changefreq>yearly</changefreq>
     <priority>0.3</priority>
   </url>

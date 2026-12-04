@@ -1,0 +1,31 @@
+/* Forms on the legal pages: "Verträge hier kündigen" and "Vertrag widerrufen" (legal-form.mjs). */
+.legal-page [hidden] { display: none !important; }
+.legal-button { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 10px 20px; border: 0; border-radius: 12px; background: #087b6d; color: #fff; font: inherit; font-weight: 800; text-decoration: none; cursor: pointer; }
+.legal-button:hover { background: #066a5e; }
+.legal-button:disabled { opacity: .65; cursor: default; }
+.notice-form { display: grid; gap: 16px; }
+.legal-field { display: grid; gap: 6px; font-weight: 750; color: #11213a; }
+.legal-field small { color: #5d7083; font-size: .84rem; font-weight: 500; }
+.legal-field input, .legal-field select, .legal-field textarea, .legal-date { width: 100%; max-width: 560px; padding: 10px 12px; border: 1px solid #c9d6e2; border-radius: 10px; background: #fff; color: #11213a; font: inherit; font-weight: 400; }
+.legal-field textarea { resize: vertical; }
+.legal-choice { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.legal-choice legend { margin-bottom: 6px; font-weight: 750; color: #11213a; }
+.legal-choice label { display: flex; align-items: center; gap: 9px; color: #45596d; }
+.legal-choice input[type="radio"] { width: 18px; height: 18px; accent-color: #087b6d; }
+.legal-submit { justify-self: start; min-width: 220px; }
+.notice-msg { margin: 0; padding: 10px 14px; border-radius: 10px; background: #fff1f0; color: #a3261b; }
+.notice-result { padding: 22px; border: 1px solid #9fdcd2; border-radius: 16px; background: #edf8f6; outline: none; }
+.notice-result h2 { margin-top: 0; }
+.notice-result dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; margin: 14px 0; }
+.notice-result dt { font-weight: 750; color: #11213a; }
+.notice-result dd { margin: 0; color: #45596d; overflow-wrap: anywhere; }
+@media (max-width: 600px) {
+  .notice-result dl { grid-template-columns: 1fr; }
+  .notice-result dd { margin-bottom: 6px; }
+  .legal-submit { width: 100%; }
+}
+@media print {
+  .site-header, .site-footer, .legal-hero, .legal-back, [data-print], .nd-chat-bubble, .cookie-banner { display: none !important; }
+  .legal-main { padding: 0; }
+  .legal-content { border: 0; box-shadow: none; }
+}

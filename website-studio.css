@@ -226,7 +226,7 @@
 .account-dialog { width: min(calc(100vw - 24px), 580px); }
 .studio .account-dialog .package-heading h2 { font-size: clamp(1.5rem, 3vw, 2rem); }
 .studio .account-form { display: flex; align-items: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 18px; }
-.studio .account-form label { display: grid; gap: 5px; flex: 1 1 240px; font-size: .875rem; font-weight: 700; }
+.studio .account-form label { display: grid; gap: 5px; flex: 1 1 200px; font-size: .875rem; font-weight: 700; }
 .studio .account-form input { width: 100%; padding: 9px 11px; border: 1px solid var(--st-line); border-radius: 10px; background: #fff; font: inherit; font-weight: 400; }
 .studio .account-note { margin: 14px 0 0; color: var(--st-muted); font-size: .8125rem; }
 .studio .account-projects { display: grid; gap: 8px; margin: 18px 0 0; padding: 0; list-style: none; }
@@ -237,6 +237,20 @@
 .studio .account-projects small { color: var(--st-muted); }
 .studio .account-projects .account-here { color: #087b6d; font-size: .8125rem; font-weight: 700; white-space: nowrap; }
 .studio .v0-lock .link-button { margin-top: 8px; }
+.studio .account-google { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 18px; padding: 11px 16px; border: 1px solid var(--st-line); border-radius: 12px; background: #fff; color: var(--st-text); font-weight: 700; text-decoration: none; }
+.studio .account-google:hover { background: #f4f7fb; }
+.studio .account-or { display: flex; align-items: center; gap: 10px; margin: 16px 0 0; color: var(--st-muted); font-size: .8125rem; }
+.studio .account-or::before, .studio .account-or::after { content: ""; flex: 1; border-top: 1px solid var(--st-line); }
+.studio .account-switch { display: inline-flex; gap: 4px; margin-top: 16px; padding: 4px; border-radius: 12px; background: #f4f7fb; }
+.studio .account-switch button { padding: 6px 12px; border: 0; border-radius: 9px; background: none; color: var(--st-muted); font: inherit; font-size: .875rem; font-weight: 700; cursor: pointer; }
+.studio .account-switch button[aria-pressed="true"] { background: #fff; color: var(--st-text); box-shadow: 0 1px 2px rgba(16, 38, 67, .1); }
+.studio #account-form { margin-top: 12px; }
+.studio .account-hint { margin: 6px 0 0; color: var(--st-muted); font-size: .8125rem; }
+.studio .account-forgot { margin: 8px 0 0; }
+.studio .account-forgot .link-button { font-size: .8125rem; }
+.studio .account-password { margin-top: 14px; }
+.studio .account-password summary { cursor: pointer; color: var(--st-accent-text); font-size: .875rem; font-weight: 700; }
+.studio .account-password .account-form { margin-top: 8px; }
 
 @media (max-width: 900px) {
   .studio.studio-app { height: auto; min-height: 100dvh; }

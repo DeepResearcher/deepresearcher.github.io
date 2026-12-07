@@ -3,8 +3,8 @@
 // after that a package unlocks the studio, paid through Stripe: "Selbst gestalten" (39,90 €) or "Wir gestalten für Sie"
 // (89,90 €), each with an optional "Social Media Start" subscription. The work is kept on the server for the visitor's
 // cookie, so it survives the trip to Stripe and can be opened on other devices with the project link once paid.
-// "Projekt speichern" saves the projects under an e-mail address and signs in with a link (no password), so they open
-// on any device; the free steps stay without sign-in.
+// "Anmelden" (e-mail and password, Google, or a link by e-mail) saves the projects in an account, so they open on any
+// device; the free steps stay without sign-in.
 // Server: workers/contact-form/src/studio.js and studio-shop.js. Preview: /studio-frame (website-studio-frame.mjs).
 import { describeElement, extractHtml, replaceElement, sanitizeBody } from "/website-studio-core.mjs?v=1";
 
@@ -682,19 +682,28 @@ handoffForm.addEventListener("submit", async (event) => {
   handoffSend.textContent = "Angaben senden";
 });
 
-// ---------- saving the project under an e-mail address, signing in with a link ----------
+// ---------- accounts: e-mail and password, Google, or a sign-in link by e-mail ----------
 
 const INTRO_OUT = accountIntro.textContent;
+const NOTE_KEY = "nd-website-studio-note";
+let accountMode = "login"; // or "register"
+let methods = { google: false, minPassword: 8 };
 
 function updateAccount() {
-  accountButton.textContent = account ? "Meine Projekte" : "Projekt speichern";
+  accountButton.textContent = account ? "Meine Projekte" : "Anmelden";
   accountButton.title = account ? `Angemeldet als ${account.email}` : "";
   const signedIn = Boolean(account);
   accountOut.hidden = signedIn;
   accountIn.hidden = !signedIn;
-  accountTitle.textContent = signedIn ? "Ihre Projekte" : "Projekt speichern";
+  accountTitle.textContent = signedIn ? "Ihre Projekte" : accountMode === "register" ? "Konto erstellen" : "Anmelden";
   accountIntro.textContent = signedIn ? `Angemeldet als ${account.email}. Ihre Projekte sind gespeichert und auf jedem Gerät abrufbar.` : INTRO_OUT;
+  $("#account-google-box").hidden = !methods.google;
+  for (const button of document.querySelectorAll("[data-account-mode]")) button.setAttribute("aria-pressed", String(button.dataset.accountMode === accountMode));
+  accountSend.textContent = accountMode === "register" ? "Konto erstellen" : "Anmelden";
+  accountForm.elements.password.autocomplete = accountMode === "register" ? "new-password" : "current-password";
+  $("#account-hint").hidden = accountMode !== "register";
   if (!signedIn) return;
+  $("#password-summary").textContent = account.hasPassword ? "Passwort ändern" : "Passwort festlegen";
   const when = (ms) => new Date(ms).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
   const items = account.projects.map((entry) => {
     const item = document.createElement("li");
@@ -731,7 +740,10 @@ function updateAccount() {
 
 async function loadAccount() {
   const { ok, data } = await api("/account");
-  if (ok) account = data.account || null;
+  if (ok) {
+    account = data.account || null;
+    if (data.methods) methods = { ...methods, ...data.methods };
+  }
   updateAccount();
 }
 
@@ -745,7 +757,7 @@ async function openAccount() {
     try { await syncNow(); await loadAccount(); } catch { /* the list as it was */ }
   } else {
     accountForm.elements.email.value ||= project?.email || "";
-    accountForm.elements.email.focus();
+    (accountForm.elements.email.value ? accountForm.elements.password : accountForm.elements.email).focus();
   }
 }
 
@@ -753,19 +765,61 @@ accountButton.addEventListener("click", openAccount);
 for (const button of document.querySelectorAll("[data-open-account]")) button.addEventListener("click", openAccount);
 for (const button of document.querySelectorAll("[data-account-close]")) button.addEventListener("click", () => accountDialog.close());
 accountDialog.addEventListener("click", (event) => { if (event.target === accountDialog) accountDialog.close(); });
+for (const button of document.querySelectorAll("[data-account-mode]")) {
+  button.addEventListener("click", () => {
+    accountMode = button.dataset.accountMode;
+    showMessage(accountMsg, "");
+    updateAccount();
+  });
+}
 
 const accountError = (error) => ({
   email: "Bitte prüfen Sie Ihre E-Mail-Adresse.",
-  rate: "Es wurden gerade zu viele Links angefordert. Bitte versuchen Sie es in einer Stunde noch einmal.",
+  password: `Das Passwort braucht mindestens ${methods.minPassword} Zeichen.`,
+  wrong: "E-Mail-Adresse oder Passwort stimmt nicht. Passwort vergessen? Dann lassen Sie sich unten einen Anmelde-Link schicken.",
+  exists: "Zu dieser E-Mail-Adresse gibt es schon ein Konto. Bitte melden Sie sich an, mit Google oder mit einem Anmelde-Link.",
+  rate: "Zu viele Versuche in kurzer Zeit. Bitte versuchen Sie es später noch einmal.",
   mail: "Die E-Mail konnte gerade nicht gesendet werden. Bitte versuchen Sie es später noch einmal oder schreiben Sie uns über „Hilfe“.",
 }[error] || "Das hat leider nicht geklappt. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es noch einmal.");
+
+const validEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+/** Signed in (password, new account): the server opened the right project; start again with it. */
+function signedInReload(note) {
+  try {
+    sessionStorage.removeItem(STORE);
+    sessionStorage.setItem(NOTE_KEY, note);
+  } catch { /* blocked */ }
+  location.reload();
+}
 
 accountForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   const email = accountForm.elements.email.value.trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { showMessage(accountMsg, accountError("email")); return; }
+  const password = accountForm.elements.password.value;
+  if (!validEmail(email)) { showMessage(accountMsg, accountError("email")); return; }
+  if (password.length < (accountMode === "register" ? methods.minPassword : 1)) { showMessage(accountMsg, accountError(accountMode === "register" ? "password" : "wrong")); return; }
   accountSend.disabled = true;
-  accountSend.textContent = "Wird gesendet …";
+  try {
+    await syncNow().catch(() => {});
+    const { ok, data } = await api(accountMode === "register" ? "/register" : "/password-login", { method: "POST", body: { email, password } });
+    if (ok) { signedInReload(accountMode === "register" ? "registered" : "signed-in"); return; }
+    showMessage(accountMsg, accountError(data.error));
+  } catch {
+    showMessage(accountMsg, accountError("network"));
+  }
+  accountSend.disabled = false;
+});
+
+$("#account-link").addEventListener("click", async () => {
+  const email = accountForm.elements.email.value.trim();
+  if (!validEmail(email)) {
+    showMessage(accountMsg, "Geben Sie oben Ihre E-Mail-Adresse ein; wir schicken Ihnen dann einen Anmelde-Link.");
+    accountForm.elements.email.focus();
+    return;
+  }
+  const button = $("#account-link");
+  button.disabled = true;
   try {
     await syncNow().catch(() => {});
     const { ok, data } = await api("/login", { method: "POST", body: { email } });
@@ -775,8 +829,33 @@ accountForm.addEventListener("submit", async (event) => {
   } catch {
     showMessage(accountMsg, accountError("network"));
   }
-  accountSend.disabled = false;
-  accountSend.textContent = "Link senden";
+  button.disabled = false;
+});
+
+$("#account-google").addEventListener("click", async (event) => {
+  event.preventDefault();
+  await syncNow().catch(() => {});
+  location.href = `${API}/google`;
+});
+
+$("#password-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const field = $("#password-form").elements.password;
+  if (field.value.length < methods.minPassword) { showMessage(accountInMsg, accountError("password")); return; }
+  $("#password-send").disabled = true;
+  try {
+    const { ok, data } = await api("/password", { method: "POST", body: { password: field.value } });
+    if (ok) {
+      field.value = "";
+      account.hasPassword = true;
+      $("#account-password").open = false;
+      updateAccount();
+    }
+    showMessage(accountInMsg, ok ? "Ihr Passwort ist gespeichert. Sie können sich jetzt auch mit E-Mail und Passwort anmelden." : accountError(data.error), ok);
+  } catch {
+    showMessage(accountInMsg, accountError("network"));
+  }
+  $("#password-send").disabled = false;
 });
 
 async function openAccountProject(id, button) {
@@ -810,9 +889,31 @@ async function confirmLogin(token) {
   const { ok, data } = await api("/login/confirm", { method: "POST", body: { token } });
   if (!ok) return false;
   if (data.offer) offer = { ...offer, ...data.offer };
+  if (data.methods) methods = { ...methods, ...data.methods };
   project = data.project || null;
   account = data.account || null;
-  return true;
+  return data.passwordCleared ? "cleared" : true;
+}
+
+/** A note left before a reload (signed in with a password, new account), or from the Google sign-in (#konto=…). */
+function takeNote(hashNote) {
+  let note = hashNote;
+  try {
+    note ||= sessionStorage.getItem(NOTE_KEY) || "";
+    sessionStorage.removeItem(NOTE_KEY);
+  } catch { /* blocked */ }
+  return note;
+}
+
+function noteMessage(note) {
+  if (note === "fehler") return "Die Anmeldung mit Google hat nicht geklappt. Bitte versuchen Sie es noch einmal oder melden Sie sich mit E-Mail an.";
+  if (!account) return "";
+  const where = project ? "Ihr Projekt ist geöffnet und gespeichert." : "Ihr erster Entwurf wird automatisch in Ihrem Konto gespeichert.";
+  const others = account.projects.length - (project ? 1 : 0) > 0 ? " Weitere Projekte finden Sie unter „Meine Projekte“." : "";
+  const how = note === "registered" ? `Ihr Konto ist erstellt: angemeldet als ${account.email}.`
+    : note === "google" ? `Sie sind mit Google angemeldet als ${account.email}.`
+    : `Sie sind angemeldet als ${account.email}.`;
+  return `${how} ${where}${others}`;
 }
 
 // ---------- keeping the work: in this tab and on the server ----------
@@ -886,7 +987,9 @@ async function start() {
   const sessionId = params.get("session_id") || "";
   const token = params.get("projekt") || "";
   const loginToken = (location.hash.match(/^#anmelden=([0-9a-f]{48})$/) || [])[1] || "";
-  if (back || token || loginToken) history.replaceState(null, "", location.pathname + (loginToken ? "" : location.hash));
+  const hashNote = (location.hash.match(/^#konto=(google|fehler)$/) || [])[1] || "";
+  if (back || token || loginToken || hashNote) history.replaceState(null, "", location.pathname + (loginToken || hashNote ? "" : location.hash));
+  const note = takeNote(hashNote);
 
   let saved = null;
   try { saved = JSON.parse(sessionStorage.getItem(STORE)); } catch { saved = null; }
@@ -930,11 +1033,10 @@ async function start() {
 
   if (token && !claimed) addMessage("studio", "Dieser Projekt-Link ist ungültig oder abgelaufen. Prüfen Sie den Link oder schreiben Sie uns über „Hilfe“.");
   if (claimed) addMessage("studio", "Ihr Projekt ist geöffnet. Sie können hier weiterarbeiten.");
-  if (signedIn === false) addMessage("studio", "Dieser Anmelde-Link ist abgelaufen oder wurde schon benutzt. Fordern Sie unter „Projekt speichern“ einen neuen an.");
-  if (signedIn && account) {
-    const others = account.projects.length - (project ? 1 : 0);
-    addMessage("studio", `Sie sind angemeldet als ${account.email}. ${project ? "Ihr Projekt ist geöffnet und gespeichert." : "Ihr erster Entwurf wird automatisch unter dieser Adresse gespeichert."}${others > 0 ? ` Weitere Projekte finden Sie unter „Meine Projekte“.` : ""}`);
-  }
+  if (signedIn === false) addMessage("studio", "Dieser Anmelde-Link ist abgelaufen oder wurde schon benutzt. Fordern Sie unter „Anmelden“ einen neuen an.");
+  if (signedIn && account) addMessage("studio", noteMessage("link"));
+  if (signedIn === "cleared") addMessage("studio", "Für diese Adresse war ein Passwort gespeichert, das nicht bestätigt war. Wir haben es aus Sicherheitsgründen entfernt; legen Sie unter „Meine Projekte“ ein neues fest.");
+  if (note && noteMessage(note)) addMessage("studio", noteMessage(note));
   if (back === "cancel") addMessage("studio", "Die Zahlung wurde abgebrochen. Ihr Entwurf ist weiter gespeichert; Sie können jederzeit unter „Website fertigstellen“ fortfahren.");
   if (back === "success") await afterPayment(sessionId);
 }

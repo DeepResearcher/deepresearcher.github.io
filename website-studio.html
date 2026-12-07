@@ -17,8 +17,8 @@
   <link rel="stylesheet" href="/cookie-consent.css?v=20261115-1">
   <link rel="stylesheet" href="/light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="/support-chat.css?v=20261130-1">
-  <link rel="stylesheet" href="/website-studio.css?v=7">
-  <script type="module" src="/website-studio.mjs?v=8"></script>
+  <link rel="stylesheet" href="/website-studio.css?v=8">
+  <script type="module" src="/website-studio.mjs?v=9"></script>
   <script src="/contact-form.js?v=20261204-1" defer></script>
   <script src="/cookie-consent.js?v=20261115-2" defer></script>
   <script src="/support-chat.js?v=20261204-1" defer></script>
@@ -29,7 +29,7 @@
       <a class="app-brand" href="/" aria-label="NARLI DIGITAL Startseite"><img src="/assets/brand-mark.svg" width="34" height="24" alt=""><span><strong>NARLI</strong> DIGITAL</span></a>
       <span class="app-title">Website-Studio</span>
       <nav class="app-actions" aria-label="Studio">
-        <button type="button" class="v0-tool" id="v0-account" aria-haspopup="dialog">Projekt speichern</button>
+        <button type="button" class="v0-tool" id="v0-account" aria-haspopup="dialog">Anmelden</button>
         <button type="button" class="v0-tool" id="v0-new">Neu beginnen</button>
         <a class="v0-tool app-link" href="/website-entwurf">So funktioniert es</a>
         <button type="button" class="v0-tool" data-open-chat>Hilfe</button>
@@ -60,7 +60,7 @@
           <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"></rect><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path></svg>
           <p><strong>Ihre kostenlosen KI-Schritte sind aufgebraucht.</strong> Ihr Entwurf ist gespeichert. Schalten Sie das Studio frei und gestalten Sie weiter, oder lassen Sie uns die Website fertig gestalten.</p>
           <button type="button" class="primary" data-open-package>Website fertigstellen</button>
-          <button type="button" class="link-button" data-open-account>Später weitermachen: Projekt per E-Mail speichern</button>
+          <button type="button" class="link-button" data-open-account>Später weitermachen: kostenlos anmelden und Projekt speichern</button>
         </div>
         <p class="v0-meter" id="v0-meter" hidden></p>
         <div class="v0-project" id="v0-project" hidden>
@@ -182,17 +182,38 @@
     <dialog class="package-dialog account-dialog" id="account-dialog" aria-labelledby="account-title">
       <section class="package">
         <button type="button" class="package-close" data-account-close aria-label="Schließen">&times;</button>
-        <div class="package-heading"><div><h2 id="account-title">Projekt speichern</h2><p id="account-intro">Mit Ihrer E-Mail-Adresse öffnen Sie Ihre Projekte auf jedem Gerät wieder. Ohne Passwort: Wir schicken Ihnen einen Anmelde-Link.</p></div></div>
+        <div class="package-heading"><div><h2 id="account-title">Anmelden</h2><p id="account-intro">Mit einem Konto speichern Sie Ihre Projekte und öffnen sie auf jedem Gerät. Die kostenlosen KI-Schritte gibt es auch ohne Anmeldung.</p></div></div>
         <div id="account-out">
+          <div id="account-google-box" hidden>
+            <a class="account-google" id="account-google" href="/api/website-studio/google">
+              <svg viewBox="0 0 48 48" width="20" height="20" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9.1 3.6l6.8-6.8C35.8 2.4 30.3 0 24 0 14.6 0 6.6 5.4 2.6 13.3l7.9 6.2C12.4 13.7 17.7 9.5 24 9.5z"/><path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.1-.4-4.5H24v9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.7 6c4.5-4.2 6.9-10.3 6.9-17.7z"/><path fill="#FBBC05" d="M10.5 28.6c-.5-1.4-.8-3-.8-4.6s.3-3.2.8-4.6l-7.9-6.2C1 16.5 0 20.1 0 24s1 7.5 2.6 10.8l7.9-6.2z"/><path fill="#34A853" d="M24 48c6.5 0 11.9-2.1 15.9-5.8l-7.7-6c-2.2 1.5-5 2.3-8.2 2.3-6.3 0-11.6-4.2-13.5-10l-7.9 6.2C6.6 42.6 14.6 48 24 48z"/></svg>
+              <span>Mit Google anmelden</span>
+            </a>
+            <p class="account-or"><span>oder mit E-Mail</span></p>
+          </div>
+          <div class="account-switch" role="group" aria-label="Anmelden oder registrieren">
+            <button type="button" data-account-mode="login" aria-pressed="true">Anmelden</button>
+            <button type="button" data-account-mode="register" aria-pressed="false">Konto erstellen</button>
+          </div>
           <form id="account-form" class="account-form" novalidate>
             <label><span>E-Mail</span><input name="email" type="email" autocomplete="email" required maxlength="200" placeholder="name@beispiel.de"></label>
-            <button type="submit" class="primary" id="account-send">Link senden</button>
+            <label><span>Passwort</span><input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="200"></label>
+            <button type="submit" class="primary" id="account-send">Anmelden</button>
           </form>
+          <p class="account-hint" id="account-hint" hidden>Mindestens 8 Zeichen.</p>
+          <p class="account-forgot"><button type="button" class="link-button" id="account-link">Passwort vergessen? Anmelde-Link per E-Mail</button></p>
           <p class="checkout-msg" id="account-msg" role="alert" hidden></p>
-          <p class="account-note">Haben Sie schon gespeichert oder bestellt? Dann geben Sie dieselbe Adresse ein, um sich anzumelden. Die kostenlosen KI-Schritte ändern sich dadurch nicht. Wir nutzen Ihre Adresse nur für die Anmeldung und Ihre Projekte, nicht für Werbung. <a href="/datenschutz#website-studio-anmeldung" target="_blank">Datenschutz</a></p>
+          <p class="account-note">Wir nutzen Ihre Adresse nur für Ihr Konto und Ihre Projekte, nicht für Werbung. Passwörter speichern wir nur verschlüsselt (als Hashwert). <a href="/datenschutz#website-studio-anmeldung" target="_blank">Datenschutz</a></p>
         </div>
         <div id="account-in" hidden>
           <ul class="account-projects" id="account-projects"></ul>
+          <details class="account-password" id="account-password">
+            <summary id="password-summary">Passwort festlegen</summary>
+            <form id="password-form" class="account-form" novalidate>
+              <label><span>Neues Passwort (mindestens 8 Zeichen)</span><input name="password" type="password" autocomplete="new-password" required minlength="8" maxlength="200"></label>
+              <button type="submit" class="v0-tool" id="password-send">Speichern</button>
+            </form>
+          </details>
           <p class="checkout-msg" id="account-in-msg" role="alert" hidden></p>
           <div class="request-bar"><p>Neue Projekte in diesem Browser speichern wir automatisch unter Ihrer Adresse.</p><button type="button" class="link-button" id="account-logout">Abmelden</button></div>
         </div>

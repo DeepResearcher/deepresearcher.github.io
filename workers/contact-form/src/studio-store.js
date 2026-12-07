@@ -2,9 +2,10 @@
 // a cookie. It counts the AI prompts (3 free, more after payment), keeps the work (versions, chat),
 // the order after a Stripe payment and the details the customer sends us afterwards. A visitor may save projects
 // under an e-mail address and sign in with a link (studio-account.js): `studio_owners` maps projects to addresses,
-// `studio_logins` keeps the links and sessions as SHA-256 hashes only.
+// `studio_logins` keeps the links and sessions as SHA-256 hashes only. `studio_users` keeps the accounts that have a
+// password (PBKDF2, salted) or Google; an address counts as verified once a link or Google proved it.
 // Plain functions on a `sql` handle (ctx.storage.sql), so the Node tests run the same code on node:sqlite.
-import { DAY, safeEqual } from "./support-core.js";
+import { DAY, randomHex, safeEqual } from "./support-core.js";
 
 /** Free projects are deleted this long after their last change; paid ones stay. */
 export const FREE_KEEP_DAYS = 90;
@@ -23,6 +24,10 @@ export const STUDIO_TABLES = `
   CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS studio_owners (project_id TEXT PRIMARY KEY, email TEXT NOT NULL, at INTEGER NOT NULL);
   CREATE INDEX IF NOT EXISTS studio_owners_email ON studio_owners (email);
+  CREATE TABLE IF NOT EXISTS studio_users (
+    email TEXT PRIMARY KEY, password TEXT NOT NULL DEFAULT '', google_sub TEXT NOT NULL DEFAULT '',
+    verified_at INTEGER, created_at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS studio_logins (
     hash TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL
   );
@@ -268,8 +273,8 @@ export function attachStudioProject(sql, id, email, { key = null, now = Date.now
 }
 
 /**
- * The projects of an address, last changed first: the ones saved under it and the paid ones ordered with it
- * (Stripe's e-mail). With the key, for opening one on this device; the browser never gets the keys of the list.
+ * The projects of an address, last changed first: the ones saved under it and, once the address is verified (link or
+ * Google), the paid ones ordered with it (Stripe's e-mail). With the key, for opening one on this device; the browser never gets the keys of the list.
  */
 export function studioAccountProjects(sql, email, limit = 20) {
   return sql
@@ -277,13 +282,95 @@ export function studioAccountProjects(sql, email, limit = 20) {
       `SELECT p.id, p.key, p.status, p.prompts, p.plan, p.updated_at, json_extract(p.state, '$.brief') AS brief,
          json_array_length(p.state, '$.versions') AS versions
        FROM projects p LEFT JOIN studio_owners o ON o.project_id = p.id
-       WHERE o.email = ? OR (p.status != 'free' AND lower(p.email) = ?)
+       WHERE o.email = ? OR (p.status != 'free' AND lower(p.email) = ?
+         AND EXISTS (SELECT 1 FROM studio_users u WHERE u.email = ? AND u.verified_at IS NOT NULL))
        ORDER BY p.updated_at DESC LIMIT ?`,
-      email, email, limit,
+      email, email, email, limit,
     )
     .toArray()
     .map((r) => ({
       id: r.id, key: r.key, status: r.status, prompts: r.prompts, plan: r.plan, updatedAt: r.updated_at,
       brief: typeof r.brief === "string" ? r.brief.slice(0, 160) : "", versions: r.versions || 0,
     }));
+}
+
+// ---------- accounts with a password or Google ----------
+
+/** PBKDF2-SHA-256 (Workers allow at most 100,000 iterations). Runs in the Durable Object, which has CPU time to spare. */
+export const PASSWORD_ITERATIONS = 100_000;
+export const MIN_PASSWORD = 8;
+const enc = (text) => new TextEncoder().encode(text);
+const hexOf = (buffer) => [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+export async function hashPassword(password, { salt = randomHex(16), iterations = PASSWORD_ITERATIONS } = {}) {
+  const key = await crypto.subtle.importKey("raw", enc(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", hash: "SHA-256", salt: enc(salt), iterations }, key, 256);
+  return `pbkdf2-sha256$${iterations}$${salt}$${hexOf(bits)}`;
+}
+
+export async function passwordMatches(password, stored) {
+  const [kind, iterations, salt, hash] = String(stored || "").split("$");
+  if (kind !== "pbkdf2-sha256" || !hash) return false;
+  return safeEqual(await hashPassword(password, { salt, iterations: Number(iterations) }), stored);
+}
+
+const userRow = (sql, email) => sql.exec("SELECT * FROM studio_users WHERE email = ?", email).toArray()[0] || null;
+
+/** What the browser may know of an account. */
+export function studioUserView(sql, email) {
+  const u = userRow(sql, email);
+  return { hasPassword: Boolean(u?.password), google: Boolean(u?.google_sub), verified: Boolean(u?.verified_at) };
+}
+
+/** A new account with a password. {error: "exists"} when the address already has one (password, Google or a link). */
+export async function registerStudioUser(sql, { email, password, now = Date.now() }) {
+  if (userRow(sql, email)) return { error: "exists" };
+  const hash = await hashPassword(password);
+  sql.exec("INSERT OR IGNORE INTO studio_users (email, password, created_at) VALUES (?, ?, ?)", email, hash, now);
+  return userRow(sql, email)?.password === hash ? { ok: true } : { error: "exists" };
+}
+
+/** Sign-in with a password: true only for an account whose password matches. */
+export async function checkStudioPassword(sql, { email, password }) {
+  const u = userRow(sql, email);
+  if (!u?.password) {
+    await hashPassword(password); // the same time as a real check, so the answer does not tell which addresses exist
+    return false;
+  }
+  return passwordMatches(password, u.password);
+}
+
+/** Sets or changes the password of a signed-in account. */
+export async function setStudioPassword(sql, { email, password, now = Date.now() }) {
+  const hash = await hashPassword(password);
+  sql.exec(
+    "INSERT INTO studio_users (email, password, created_at) VALUES (?, ?, ?) ON CONFLICT(email) DO UPDATE SET password = excluded.password",
+    email, hash, now,
+  );
+  return true;
+}
+
+/**
+ * The address is proven (sign-in link or Google). An account someone made earlier with this address and a password
+ * but never proved loses that password and its sessions, so nobody can keep an address that is not theirs.
+ * Returns {cleared} (true when such a password was removed).
+ */
+export function verifyStudioUser(sql, { email, googleSub = "", now = Date.now() }) {
+  const u = userRow(sql, email);
+  if (!u) {
+    sql.exec("INSERT INTO studio_users (email, google_sub, verified_at, created_at) VALUES (?, ?, ?, ?)", email, googleSub, now, now);
+    return { cleared: false };
+  }
+  const cleared = !u.verified_at && Boolean(u.password);
+  if (cleared) sql.exec("DELETE FROM studio_logins WHERE kind = 'session' AND email = ?", email);
+  sql.exec(
+    "UPDATE studio_users SET verified_at = COALESCE(verified_at, ?), google_sub = CASE WHEN ? != '' THEN ? ELSE google_sub END, password = CASE WHEN ? THEN '' ELSE password END WHERE email = ?",
+    now, googleSub, googleSub, cleared ? 1 : 0, email,
+  );
+  return { cleared };
+}
+
+/** The address of a Google account we know, by Google's stable id (the e-mail at Google may change). */
+export function studioUserByGoogle(sql, googleSub) {
+  return sql.exec("SELECT email FROM studio_users WHERE google_sub = ?", googleSub).toArray()[0]?.email || null;
 }

@@ -132,24 +132,46 @@ latest 50 free trials with the visitor's description and a link to the design. U
 90 days after their last change, so the totals cover about that long. Refunds after a withdrawal are
 made by hand in the Stripe dashboard.
 
-**Saving projects, signing in by e-mail link (`src/studio-account.js`, `src/studio-session.js`).** The free steps
-stay without sign-in. "Projekt speichern" in the studio asks for an e-mail address and sends a one-time link
-(30 minutes) to `/website-studio#anmelden=<token>`; the page confirms it with a POST (so mail scanners that open
-links do not use it up). Confirming saves under the address the project of the browser the link was asked from
-and the one of the browser it is opened in, sets the session cookie `nd_studio_konto` (HttpOnly, Secure,
-SameSite=Lax, `Path=/api/website-studio`, 180 days) and opens the project changed last. While signed in, new
-projects are saved under the address right away; paid projects are also found by the e-mail given at Stripe.
-"Meine Projekte" lists them and opens one on this device; "Abmelden" ends the session and forgets the project in
-this browser. Links and sessions are stored as SHA-256 hashes only (table `studio_logins`), the addresses in
-`studio_owners` (deleted with their free project). At most 3 link e-mails per address and hour, 6 per IP address
-and hour, 200 a day. The e-mail goes to the visitor's address, so it needs Cloudflare Email Sending for
-narli-digital.de (see "E-mails" below); when Cloudflare refuses, the studio says the e-mail could not be sent.
+**Accounts: password, Google or a link by e-mail (`src/studio-account.js`, `src/studio-session.js`).** The free steps
+stay without sign-in. "Anmelden" in the studio offers "Mit Google anmelden", e-mail and password ("Anmelden" /
+"Konto erstellen", at least 8 characters) and "Passwort vergessen? Anmelde-Link per E-Mail" (one-time link, 30
+minutes, to `/website-studio#anmelden=<token>`, confirmed by a POST from the page so mail scanners do not use it
+up). Every way ends in the same session cookie `nd_studio_konto` (HttpOnly, Secure, SameSite=Lax,
+`Path=/api/website-studio`, 180 days); signing in saves the project of this browser under the address and opens the
+project changed last. While signed in, new projects are saved under the address right away. "Meine Projekte" lists
+them, opens one on this device and sets or changes the password; "Abmelden" ends the session and forgets the
+project in this browser.
+
+- **Passwords:** PBKDF2-SHA-256, 100,000 iterations, random salt (table `studio_users`). Hashing runs in the
+  Durable Object, which has CPU time to spare (a Worker on the free plan has 10 ms).
+- **Proven addresses:** a link or Google proves the address (`verified_at`). Only then are paid projects ordered
+  with that address at Stripe shown. If someone made an account with that address and a password but never proved
+  it, proving it removes that password and its sessions.
+- **Google:** OAuth code flow, scope `openid email`, state and nonce in the cookie `nd_studio_google` (10 minutes);
+  the ID token comes straight from Google's token endpoint, its audience, issuer, nonce, expiry and
+  `email_verified` are checked. A known Google account (`sub`) keeps its address even if its Gmail address changes.
+  Shown only when the secrets `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` exist. Set-up: Google Cloud Console →
+  APIs & Services → OAuth consent screen (External, app name "NARLI DIGITAL Website-Studio", scopes `openid` and
+  `email`, publish) → Credentials → OAuth client ID, type "Web application", authorised redirect URIs
+  `https://www.narli-digital.de/api/website-studio/google/callback` and
+  `https://narli-digital.de/api/website-studio/google/callback`; then both values as secrets of the Worker
+  `narli-contact-form` in the Cloudflare dashboard.
+- **Limits:** link e-mails 3 per address and hour, 6 per IP address and hour, 200 a day; password sign-ins 10 per
+  address and 20 per IP address and hour; new accounts 10 per IP address and hour. The link e-mail goes to the
+  visitor's address, so it needs Cloudflare Email Sending for narli-digital.de (see "E-mails" below); when
+  Cloudflare refuses, the studio says so.
+- **Storage:** links and sessions as SHA-256 hashes (`studio_logins`), project addresses in `studio_owners`
+  (deleted with their free project), accounts in `studio_users`.
 
 | Path | What it does |
 |---|---|
+| `POST /api/website-studio/register` | `{email, password}`: new account, signed in |
+| `POST /api/website-studio/password-login` | `{email, password}`: signed in |
+| `POST /api/website-studio/password` | `{password}`, signed in: sets or changes the password |
+| `GET /api/website-studio/google` → `/google/callback` | Google sign-in, back to `/website-studio#konto=google` (or `#konto=fehler`) |
 | `POST /api/website-studio/login` | `{email}`: sends the sign-in link |
 | `POST /api/website-studio/login/confirm` | `{token}`: signs in, saves and opens the projects |
-| `GET /api/website-studio/account` | `{account: {email, projects} \| null}` (never the projects' keys) |
+| `GET /api/website-studio/account` | `{account: {email, projects, hasPassword, google} \| null, methods: {google}}` (never the projects' keys) |
 | `POST /api/website-studio/account/open` | `{id}`: opens one of the address's projects in this browser |
 | `POST /api/website-studio/logout` | ends the session, deletes both cookies |
 

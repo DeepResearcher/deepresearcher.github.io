@@ -7,7 +7,7 @@ import {
   FREE_PROMPTS, PAID_PROMPTS, PLANS, SOCIAL_START, cleanHandoff, cleanState, encodeForm, orderTotal, parseProjectToken, verifyStripeSignature,
 } from "../src/studio-shop.js";
 import {
-  attachStudioProject, cleanStudioProjects, createStudioProject, markStudioPaid, saveStudioLogin, saveStudioState, studioAccountProjects,
+  attachStudioProject, cleanStudioProjects, createStudioProject, hashPassword, markStudioPaid, passwordMatches, saveStudioLogin, saveStudioState, studioAccountProjects,
   studioProject, studioSessionEmail, studioStats, studioTrials, useStudioLink, useStudioPrompt,
 } from "../src/studio-store.js";
 import { fakeDesk } from "./fake-desk.mjs";
@@ -442,4 +442,119 @@ test("sign-in links and sessions expire; deleted free projects lose their addres
   assert.deepEqual(studioAccountProjects(sql, "a@example.com"), []);
   assert.equal(sql.exec("SELECT COUNT(*) AS n FROM studio_owners").toArray()[0].n, 0);
   assert.equal(sql.exec("SELECT COUNT(*) AS n FROM studio_logins").toArray()[0].n, 0);
+});
+
+test("accounts with a password: register, sign in, wrong password, change it; a link proves the address", async () => {
+  const { call, mails } = setup();
+  const setCookie = (response, name) => response.headers.getSetCookie().find((c) => c.startsWith(`${name}=`))?.split(";")[0];
+  const cookieA = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const projectA = parseProjectToken(cookieA.split("=")[1]);
+
+  assert.deepEqual(await (await call(request("/api/website-studio/register", { body: { email: "anna@example.com", password: "kurz" } }))).json(), { error: "password" });
+  assert.equal((await call(request("/api/website-studio/register", { body: { email: "anna@example.com", password: "richtig-lang" }, from: "https://evil.example" }))).status, 403);
+  const registered = await call(request("/api/website-studio/register", { body: { email: " Anna@Example.com", password: "richtig-lang" }, cookie: cookieA }));
+  assert.equal(registered.status, 200);
+  const data = await registered.json();
+  assert.equal(data.account.email, "anna@example.com");
+  assert.equal(data.account.hasPassword, true);
+  assert.deepEqual(data.account.projects.map((p) => [p.id, p.current]), [[projectA.id, true]]);
+  assert.equal(data.methods.google, false);
+  assert.ok(setCookie(registered, "nd_studio_konto"));
+  assert.equal((await call(request("/api/website-studio/register", { body: { email: "anna@example.com", password: "noch-ein-anderes" } }))).status, 409);
+
+  // Another device: wrong password, then the right one
+  assert.deepEqual(await (await call(request("/api/website-studio/password-login", { body: { email: "anna@example.com", password: "falsch-falsch" } }))).json(), { error: "wrong" });
+  assert.equal((await call(request("/api/website-studio/password-login", { body: { email: "niemand@example.com", password: "richtig-lang" } }))).status, 401);
+  const signedIn = await call(request("/api/website-studio/password-login", { body: { email: "anna@example.com", password: "richtig-lang" } }));
+  assert.equal(signedIn.status, 200);
+  assert.equal(setCookie(signedIn, "nd_studio"), cookieA);
+  const session = setCookie(signedIn, "nd_studio_konto");
+
+  // Change the password while signed in
+  assert.equal((await call(request("/api/website-studio/password", { body: { password: "ganz-neu-123" } }))).status, 401);
+  assert.equal((await call(request("/api/website-studio/password", { body: { password: "ganz-neu-123" }, cookie: session }))).status, 200);
+  assert.equal((await call(request("/api/website-studio/password-login", { body: { email: "anna@example.com", password: "richtig-lang" } }))).status, 401);
+  assert.equal((await call(request("/api/website-studio/password-login", { body: { email: "anna@example.com", password: "ganz-neu-123" } }))).status, 200);
+
+  // The real owner of the address proves it with a link: the unproven password and its sessions are gone
+  await call(request("/api/website-studio/login", { body: { email: "anna@example.com" } }));
+  const token = Buffer.from(mails.at(-1).raw.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString().match(/#anmelden=([0-9a-f]{48})/)[1];
+  const proven = await (await call(request("/api/website-studio/login/confirm", { body: { token } }))).json();
+  assert.equal(proven.passwordCleared, true);
+  assert.equal(proven.account.hasPassword, false);
+  assert.equal((await (await call(request("/api/website-studio/account", { method: "GET", cookie: session }))).json()).account, null);
+  assert.equal((await call(request("/api/website-studio/password-login", { body: { email: "anna@example.com", password: "ganz-neu-123" } }))).status, 401);
+});
+
+test("paid projects ordered with an address show only once the address is proven", async () => {
+  const { call, desk } = setup();
+  const cookieD = cookieOf(await call(request("/api/website-studio", { body: create })));
+  await desk.stub.markStudioPaid(parseProjectToken(cookieD.split("=")[1]).id, { plan: "diy", social: "", email: "bea@example.com", amount: 3990, checkoutId: "cs_b" });
+  const squatter = await (await call(request("/api/website-studio/register", { body: { email: "bea@example.com", password: "nicht-meins-1" } }))).json();
+  assert.deepEqual(squatter.account.projects, []);
+  await desk.stub.verifyStudioUser({ email: "bea@example.com" });
+  assert.equal((await desk.stub.studioAccountProjects("bea@example.com")).length, 1);
+});
+
+test("Google sign-in: state cookie, code exchange, checked ID token, signed in and back to the studio", async (t) => {
+  const { call, env, desk } = setup();
+  env.GOOGLE_CLIENT_ID = "client-123.apps.googleusercontent.com";
+  env.GOOGLE_CLIENT_SECRET = "secret-xyz";
+  const methods = (await (await call(request("/api/website-studio/account", { method: "GET" }))).json()).methods;
+  assert.equal(methods.google, true);
+
+  const start = await call(request("/api/website-studio/google", { method: "GET", from: null }));
+  assert.equal(start.status, 302);
+  const to = new URL(start.headers.get("Location"));
+  assert.equal(to.origin + to.pathname, "https://accounts.google.com/o/oauth2/v2/auth");
+  assert.equal(to.searchParams.get("redirect_uri"), "https://www.narli-digital.de/api/website-studio/google/callback");
+  assert.equal(to.searchParams.get("scope"), "openid email");
+  const state = to.searchParams.get("state");
+  const stateCookie = start.headers.getSetCookie()[0].split(";")[0];
+  assert.equal(stateCookie, `nd_studio_google=${state}`);
+
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  let claims = { iss: "https://accounts.google.com", aud: env.GOOGLE_CLIENT_ID, sub: "g-42", email: "Cem@Gmail.com", email_verified: true, nonce: state, exp: Math.floor(Date.now() / 1000) + 300 };
+  const realFetch = globalThis.fetch;
+  const sent = [];
+  globalThis.fetch = async (input, init) => {
+    sent.push([String(input), String(init?.body || "")]);
+    return Response.json({ id_token: `h.${b64(claims)}.s` });
+  };
+  t.after(() => { globalThis.fetch = realFetch; });
+
+  const cookieP = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const back = await call(request(`/api/website-studio/google/callback?code=abc&state=${state}`, { method: "GET", from: null, cookie: `${stateCookie}; ${cookieP}` }));
+  assert.equal(back.status, 302);
+  assert.equal(back.headers.get("Location"), "/website-studio#konto=google");
+  assert.match(sent[0][0], /^https:\/\/oauth2\.googleapis\.com\/token$/);
+  assert.match(sent[0][1], /client_secret=secret-xyz/);
+  const session = back.headers.getSetCookie().find((c) => c.startsWith("nd_studio_konto=")).split(";")[0];
+  const account = (await (await call(request("/api/website-studio/account", { method: "GET", cookie: `${session}; ${cookieP}` }))).json()).account;
+  assert.equal(account.email, "cem@gmail.com");
+  assert.equal(account.google, true);
+  assert.equal(account.projects.length, 1);
+
+  // wrong state, a token for another app, an unverified address: back with an error
+  const failed = async () => (await call(request(`/api/website-studio/google/callback?code=abc&state=${state}`, { method: "GET", from: null, cookie: stateCookie }))).headers.get("Location");
+  assert.equal((await call(request(`/api/website-studio/google/callback?code=abc&state=${"0".repeat(48)}`, { method: "GET", from: null, cookie: stateCookie }))).headers.get("Location"), "/website-studio#konto=fehler");
+  claims = { ...claims, aud: "other-app" };
+  assert.equal(await failed(), "/website-studio#konto=fehler");
+  claims = { ...claims, aud: env.GOOGLE_CLIENT_ID, email_verified: false };
+  assert.equal(await failed(), "/website-studio#konto=fehler");
+  // the same Google account with a changed Gmail address keeps its account
+  claims = { ...claims, email_verified: true, email: "cem.neu@gmail.com" };
+  const again = await call(request(`/api/website-studio/google/callback?code=abc&state=${state}`, { method: "GET", from: null, cookie: stateCookie }));
+  const session2 = again.headers.getSetCookie().find((c) => c.startsWith("nd_studio_konto=")).split(";")[0];
+  assert.equal((await (await call(request("/api/website-studio/account", { method: "GET", cookie: session2 }))).json()).account.email, "cem@gmail.com");
+  assert.deepEqual(await desk.stub.studioUserView("cem@gmail.com"), { hasPassword: false, google: true, verified: true });
+});
+
+test("passwords are stored salted with PBKDF2 and checked in constant form", async () => {
+  const stored = await hashPassword("geheim-123");
+  assert.match(stored, /^pbkdf2-sha256\$100000\$[0-9a-f]{32}\$[0-9a-f]{64}$/);
+  assert.notEqual(stored, await hashPassword("geheim-123"));
+  assert.equal(await passwordMatches("geheim-123", stored), true);
+  assert.equal(await passwordMatches("geheim-124", stored), false);
+  assert.equal(await passwordMatches("geheim-123", "md5$x"), false);
 });

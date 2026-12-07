@@ -39,6 +39,8 @@ STUDIO_DAILY_LIMIT = "80"
 # secrets STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set in the Cloudflare dashboard; "false" switches
 # the lock and the payment off (the studio then works as before, with the offer request).
 STUDIO_PAYWALL = "true"
+# "Mit Google anmelden" in the studio (src/studio-account.js) shows only once the secrets GOOGLE_CLIENT_ID and
+# GOOGLE_CLIENT_SECRET are set in the Cloudflare dashboard (OAuth client of type "Web application", see README).
 # Where visitors' replies to our help-chat answers go (forwarded to the inbox by src/inbox.js).
 REPLY_TO = "info@narli-digital.de"
 

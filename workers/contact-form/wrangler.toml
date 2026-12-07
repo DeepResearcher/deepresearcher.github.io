@@ -24,6 +24,8 @@ routes = [
   { pattern = "www.narli-digital.de/api/support*", zone_name = "narli-digital.de" },
   { pattern = "narli-digital.de/api/support*", zone_name = "narli-digital.de" },
   { pattern = "www.narli-digital.de/admin/destek*", zone_name = "narli-digital.de" },
+  # Without www only a redirect to www (src/bare-domain.js); Pages would serve the home page there.
+  { pattern = "narli-digital.de/admin/destek*", zone_name = "narli-digital.de" },
   { pattern = "www.narli-digital.de/api/admin/*", zone_name = "narli-digital.de" },
 ]
 

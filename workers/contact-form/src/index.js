@@ -14,6 +14,7 @@ import { buildEmail, looksLikeBot, validate } from "./message.js";
 import { handleSupport } from "./support-routes.js";
 import { handleStudio } from "./studio.js";
 import { handleStudioAdmin } from "./studio-admin.js";
+import { adminToWww } from "./bare-domain.js";
 
 export { SupportDesk } from "./support-desk.js";
 
@@ -28,6 +29,9 @@ const json = (body, status = 200, headers = {}) =>
 
 export default {
   async fetch(request, env, ctx) {
+    const moved = adminToWww(request);
+    if (moved) return moved;
+
     const studio = await handleStudio(request, env, ALLOWED_ORIGINS, ctx, { EmailMessage });
     if (studio) return studio;
 

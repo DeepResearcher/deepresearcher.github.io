@@ -25,3 +25,6 @@ jobs:
 
       - name: Generated pages are up to date
         run: node tools/build-en-pages.mjs --check
+
+      - name: Verify Cloudflare Web Analytics CSP
+        run: node tools/check-cloudflare-analytics-csp.mjs

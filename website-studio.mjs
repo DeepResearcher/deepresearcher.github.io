@@ -7,6 +7,7 @@
 // device; the free steps stay without sign-in.
 // Server: workers/contact-form/src/studio.js and studio-shop.js. Preview: /studio-frame (website-studio-frame.mjs).
 import { describeElement, extractHtml, replaceElement, sanitizeBody } from "/website-studio-core.mjs?v=1";
+import { SECTOR_IDEAS } from "/website-studio-branchen.mjs?v=1";
 
 const STORE = "nd-website-studio-v2";
 const API = "/api/website-studio";
@@ -988,7 +989,9 @@ async function start() {
   const token = params.get("projekt") || "";
   const loginToken = (location.hash.match(/^#anmelden=([0-9a-f]{48})$/) || [])[1] || "";
   const hashNote = (location.hash.match(/^#konto=(google|fehler)$/) || [])[1] || "";
-  if (back || token || loginToken || hashNote) history.replaceState(null, "", location.pathname + (loginToken || hashNote ? "" : location.hash));
+  // From a sector page (/website-fuer-…): a sample description of that sector goes into the input field.
+  const sector = Object.hasOwn(SECTOR_IDEAS, params.get("branche") || "") ? SECTOR_IDEAS[params.get("branche")] : null;
+  if (back || token || loginToken || hashNote || params.has("branche")) history.replaceState(null, "", location.pathname + (loginToken || hashNote ? "" : location.hash));
   const note = takeNote(hashNote);
 
   let saved = null;
@@ -1016,7 +1019,12 @@ async function start() {
     setVersion(Math.min(Math.max(first, 0), versions.length - 1));
     if (fromTab && project) save();
   } else {
-    if (!chat.length) chat.push({ role: "studio", text: "Hallo! Beschreiben Sie Ihr Unternehmen in ein paar Sätzen: Name, Ort, Angebot und gewünschter Stil. Ich entwerfe daraus Ihre Website, und Sie verfeinern sie im Gespräch. In der Vorschau sehen Sie ein Beispiel." });
+    if (!chat.length) {
+      chat.push({ role: "studio", text: sector
+        ? `Hallo! Unten steht schon eine Beispiel-Beschreibung für ${sector.forLabel}. Ersetzen Sie Name, Ort und Angebot durch Ihre eigenen Angaben und klicken Sie auf „Erstellen“. Ich entwerfe daraus Ihre Website, und Sie verfeinern sie im Gespräch.`
+        : "Hallo! Beschreiben Sie Ihr Unternehmen in ein paar Sätzen: Name, Ort, Angebot und gewünschter Stil. Ich entwerfe daraus Ihre Website, und Sie verfeinern sie im Gespräch. In der Vorschau sehen Sie ein Beispiel." });
+    }
+    if (sector && !input.value) input.value = sector.text;
     try {
       const example = await (await fetch("/assets/website-studio/example-bakery.html?v=2")).text();
       versions = [{ html: sanitizeBody(example), label: "Beispiel", own: false }];

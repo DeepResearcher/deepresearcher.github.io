@@ -109,17 +109,8 @@
       link.textContent = text.outputsNav;
     }
 
-    const heroActions = document.querySelector(".hero-actions");
-    if (heroActions) {
-      let link = heroActions.querySelector(".digital-outputs-direct-hero");
-      if (!link) {
-        link = document.createElement("a");
-        link.className = "button button-secondary digital-outputs-direct-hero";
-        link.href = href;
-        heroActions.appendChild(link);
-      }
-      link.textContent = text.outputsHero;
-    }
+    // The hero promotes the Website-Studio; Digital Outputs stay in the menu, the footer and under #portfolio.
+    document.querySelector(".hero-actions .digital-outputs-direct-hero")?.remove();
 
     const portfolio = document.getElementById("portfolio");
     const container = portfolio?.querySelector(".container");

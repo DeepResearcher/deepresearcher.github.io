@@ -30,7 +30,7 @@ const PAGE = `<!doctype html>
 <title>Website-Studio siparişleri · NARLI DIGITAL</title>
 <link rel="stylesheet" href="/admin/destek/app.css?v=2">
 <link rel="stylesheet" href="/admin/destek/studio.css?v=3">
-<script src="/admin/destek/studio.js?v=3" defer></script>
+<script src="/admin/destek/studio.js?v=4" defer></script>
 </head>
 <body>
 <header class="top">
@@ -100,6 +100,9 @@ const SCRIPT = `
 
   const statsEl = document.getElementById("stats");
   let trials = [];
+  let accounts = [];
+  let view = "trials";
+  const showList = (which) => { view = which; current = null; history.replaceState(null, "", "/admin/destek/studio"); which === "accounts" ? showAccounts() : showTrials(); };
 
   function showStats(s) {
     const tile = (label, value) => el("div", {}, el("dt", {}, label), el("dd", {}, String(value)));
@@ -107,9 +110,25 @@ const SCRIPT = `
       el("h2", {}, "Stüdyo kullanımı"),
       el("dl", { class: "tiles" },
         tile("Son 24 saat", s.day), tile("Son 7 gün", s.week), tile("Son 30 gün", s.month), tile("Toplam deneme", s.projects),
-        tile("KI adımı", s.prompts), tile("Ücretsiz hakkı biten", s.locked), tile("E-postayla kaydeden", s.saved || 0), tile("Ödeme yapan", s.paid)),
-      el("p", { class: "note" }, "Bir deneme, ziyaretçinin ilk KI adımıyla başlar. Ödenmemiş denemeler " + s.keepDays + " gün dokunulmazsa silinir."),
-      el("button", { type: "button", class: "ghost", onclick: () => { current = null; history.replaceState(null, "", "/admin/destek/studio"); loadList(); } }, "Ücretsiz denemeleri göster"));
+        tile("KI adımı", s.prompts), tile("Ücretsiz hakkı biten", s.locked), tile("Hesaba kaydedilen proje", s.saved || 0), tile("Ödeme yapan", s.paid)),
+      el("h2", {}, "Kayıtlı hesaplar"),
+      el("dl", { class: "tiles" },
+        tile("Toplam hesap", s.accounts || 0), tile("Son 7 gün", s.accountsWeek || 0), tile("Google ile", s.accountsGoogle || 0), tile("Şifreli", s.accountsPassword || 0)),
+      el("p", { class: "note" }, "Bir deneme, ziyaretçinin ilk KI adımıyla başlar. Ödenmemiş denemeler " + s.keepDays + " gün dokunulmazsa silinir. Bir hesap hem Google hem şifre kullanabilir."),
+      el("button", { type: "button", class: "ghost", onclick: () => showList("trials") }, "Ücretsiz denemeleri göster"),
+      el("button", { type: "button", class: "ghost", onclick: () => showList("accounts") }, "Hesapları göster"));
+  }
+
+  function showAccounts() {
+    const how = (a) => [a.google ? "Google" : "", a.password ? "Şifre" : "", !a.google && !a.password ? "E-posta linki" : ""].filter(Boolean).join(" + ");
+    orderEl.replaceChildren(
+      el("div", { class: "thread-head" }, el("div", {}, el("h2", {}, "Kayıtlı hesaplar"), el("div", { class: "meta" }, "En yeniler üstte, en fazla 50"))),
+      accounts.length
+        ? el("ul", { class: "trials" }, ...accounts.map((a) => el("li", {},
+          el("div", { class: "row" }, el("span", { class: "meta" }, when(a.createdAt) + " · " + how(a) + " · " + a.projects + " proje"),
+            a.verified ? null : el("span", { class: "badge locked" }, "E-posta doğrulanmadı")),
+          el("div", { class: "brief" }, a.email))))
+        : el("p", { class: "hint" }, "Henüz kayıtlı hesap yok."));
   }
 
   function showTrials() {
@@ -127,10 +146,11 @@ const SCRIPT = `
 
   async function loadList() {
     try {
-      const { orders, stats, trials: latest } = await api("/api/admin/studio");
+      const { orders, stats, trials: latest, accounts: people } = await api("/api/admin/studio");
       if (stats) showStats(stats);
       trials = (latest || []).map((t) => ({ ...t, locked: stats && t.prompts >= stats.free }));
-      if (!current) showTrials();
+      accounts = people || [];
+      if (!current) view === "accounts" ? showAccounts() : showTrials();
       emptyEl.hidden = orders.length > 0;
       listEl.replaceChildren(...orders.map((o) => el("li", {}, el("button", { type: "button", "aria-current": String(o.id === current), onclick: () => open(o.id) },
         el("div", { class: "row" }, el("span", { class: "who" }, (o.handoff && (o.handoff.company || o.handoff.name)) || o.email || o.id), el("span", {}, when(o.paidAt || o.updatedAt))),
@@ -208,8 +228,10 @@ export async function handleStudioAdmin(request, env) {
   if (!id) {
     if (request.method !== "GET") return json({ error: "method" }, 405);
     const studio = desk(env);
-    const [orders, stats, trials] = await Promise.all([studio.studioOrders(), studio.studioStats({ free: FREE_PROMPTS }), studio.studioTrials(50)]);
-    return json({ orders, stats: { ...stats, free: FREE_PROMPTS }, trials });
+    const [orders, stats, trials, accounts] = await Promise.all([
+      studio.studioOrders(), studio.studioStats({ free: FREE_PROMPTS }), studio.studioTrials(50), studio.studioAccounts(50),
+    ]);
+    return json({ orders, stats: { ...stats, free: FREE_PROMPTS }, trials, accounts });
   }
   if (!ORDER_ID.test(id)) return json({ error: "not_found" }, 404);
   const order = await desk(env).studioOrder(id);

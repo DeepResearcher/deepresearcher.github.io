@@ -8,7 +8,7 @@ import {
 } from "../src/studio-shop.js";
 import {
   attachStudioProject, cleanStudioProjects, createStudioProject, hashPassword, markStudioPaid, passwordMatches, saveStudioLogin, saveStudioState, studioAccountProjects,
-  studioProject, studioSessionEmail, studioStats, studioTrials, useStudioLink, useStudioPrompt,
+  registerStudioUser, studioAccounts, studioProject, studioSessionEmail, studioStats, studioTrials, useStudioLink, useStudioPrompt, verifyStudioUser,
 } from "../src/studio-store.js";
 import { fakeDesk } from "./fake-desk.mjs";
 
@@ -342,14 +342,14 @@ test("admin numbers: trials per period, AI steps, used-up free steps, payments; 
   markStudioPaid(sql, c.id, { plan: "diy", social: "", email: "", amount: 3990, checkoutId: "cs", now: now - 20 * day });
   saveStudioState(sql, a.id, a.key, JSON.stringify({ versions: [{ html: "<p>x</p>", label: "Entwurf" }], current: 0, chat: [], brief: "Bäckerei in Potsdam" }), now - 3_600_000);
 
-  assert.deepEqual(studioStats(sql, { free: FREE_PROMPTS, now }), { projects: 4, prompts: 6, locked: 1, paid: 1, saved: 0, day: 1, week: 2, month: 3, keepDays: 90 });
+  assert.deepEqual(studioStats(sql, { free: FREE_PROMPTS, now }), { projects: 4, prompts: 6, locked: 1, paid: 1, saved: 0, day: 1, week: 2, month: 3, keepDays: 90, accounts: 0, accountsGoogle: 0, accountsPassword: 0, accountsWeek: 0 });
   const trials = studioTrials(sql);
   assert.deepEqual(trials.map((t) => t.id), ["a1b2c3-000000000001", "a1b2c3-000000000002", "a1b2c3-000000000004"]);
   assert.equal(trials[0].brief, "Bäckerei in Potsdam");
   assert.equal(trials[0].versions, 1);
   assert.equal(trials[0].prompts, 3);
   assert.deepEqual([trials[1].brief, trials[1].versions], ["", 0]);
-  assert.deepEqual(studioStats(fakeDesk().sql), { projects: 0, prompts: 0, locked: 0, paid: 0, saved: 0, day: 0, week: 0, month: 0, keepDays: 90 });
+  assert.deepEqual(studioStats(fakeDesk().sql), { projects: 0, prompts: 0, locked: 0, paid: 0, saved: 0, day: 0, week: 0, month: 0, keepDays: 90, accounts: 0, accountsGoogle: 0, accountsPassword: 0, accountsWeek: 0 });
 
   // the admin page's script (studio-admin.js imports cloudflare: modules, so it is read as text here) still parses
   const source = readFileSync(new URL("../src/studio-admin.js", import.meta.url), "utf8");
@@ -557,4 +557,22 @@ test("passwords are stored salted with PBKDF2 and checked in constant form", asy
   assert.equal(await passwordMatches("geheim-123", stored), true);
   assert.equal(await passwordMatches("geheim-124", stored), false);
   assert.equal(await passwordMatches("geheim-123", "md5$x"), false);
+});
+
+test("admin stats count the accounts and list the latest", async () => {
+  const sql = fakeDesk().sql;
+  const now = Date.now();
+  await registerStudioUser(sql, { email: "pw@example.com", password: "sicheres-passwort" });
+  verifyStudioUser(sql, { email: "g@gmail.com", googleSub: "g-1" });
+  verifyStudioUser(sql, { email: "link@example.com" });
+  sql.exec("UPDATE studio_users SET created_at = ? WHERE email = ?", now - 10 * 86_400_000, "link@example.com");
+  const s = studioStats(sql, { now });
+  assert.deepEqual([s.accounts, s.accountsGoogle, s.accountsPassword, s.accountsWeek], [3, 1, 1, 2]);
+  const list = studioAccounts(sql);
+  assert.equal(list.length, 3);
+  assert.equal(list.at(-1).email, "link@example.com");
+  const byMail = Object.fromEntries(list.map((a) => [a.email, a]));
+  assert.deepEqual([byMail["pw@example.com"].password, byMail["pw@example.com"].verified, byMail["pw@example.com"].google], [true, false, false]);
+  assert.deepEqual([byMail["g@gmail.com"].google, byMail["g@gmail.com"].verified, byMail["g@gmail.com"].projects], [true, true, 0]);
+  assert.equal(JSON.stringify(list).includes("pbkdf2"), false);
 });

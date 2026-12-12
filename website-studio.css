@@ -236,7 +236,7 @@
 .studio .account-projects strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9375rem; }
 .studio .account-projects small { color: var(--st-muted); }
 .studio .account-projects .account-here { color: #087b6d; font-size: .8125rem; font-weight: 700; white-space: nowrap; }
-.studio .v0-lock .link-button { margin-top: 8px; }
+.studio .v0-lock .link-button { grid-column: 1 / -1; margin-top: 8px; }
 .studio .account-google { display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 18px; padding: 11px 16px; border: 1px solid var(--st-line); border-radius: 12px; background: #fff; color: var(--st-text); font-weight: 700; text-decoration: none; }
 .studio .account-google:hover { background: #f4f7fb; }
 .studio .account-or { display: flex; align-items: center; gap: 10px; margin: 16px 0 0; color: var(--st-muted); font-size: .8125rem; }

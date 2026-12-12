@@ -292,6 +292,8 @@ export async function handleStudio(request, env, allowedOrigins, ctx, deps) {
       headers: {
         "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", ...NO_STORE, ...cookie,
         ...(charge.left == null ? {} : { "X-Studio-Left": String(charge.left) }),
+        // The project this step was counted for: the tab sends it back with every request (see otherProject).
+        "X-Studio-Project": charge.token.id,
         // The photos that may stay on the page; the studio replaces any other <img> by a placeholder.
         "X-Studio-Images": images.map(([url]) => url).join(" "),
       },

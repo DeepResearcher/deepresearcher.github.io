@@ -28,6 +28,9 @@ export const STUDIO_TABLES = `
     email TEXT PRIMARY KEY, password TEXT NOT NULL DEFAULT '', google_sub TEXT NOT NULL DEFAULT '',
     verified_at INTEGER, created_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS studio_approved (
+    project_id TEXT PRIMARY KEY, html TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS studio_logins (
     hash TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL
   );
@@ -146,14 +149,36 @@ export function markStudioCancelling(sql, id, now = Date.now()) {
   return true;
 }
 
-/** The customer's details after payment ("please publish" / "please take over"). Only for paid projects. */
+/** The version on screen in a saved studio state: {html, label}, or null when there is none. */
+export function currentVersion(state) {
+  const versions = Array.isArray(state?.versions) ? state.versions : [];
+  if (!versions.length) return null;
+  const index = Math.min(Math.max(Number(state.current) || 0, 0), versions.length - 1);
+  const v = versions[index];
+  return typeof v?.html === "string" && v.html ? { html: v.html, label: String(v.label || "") } : null;
+}
+
+/**
+ * The customer's details after payment ("please publish" / "please take over"). Only for paid projects. The version
+ * on screen at that moment is kept apart as the approved one: the customer may go on editing in the studio, but we
+ * publish (or start from) exactly what was handed over. Sending the details again approves the newer version.
+ */
 export function saveStudioHandoff(sql, id, key, handoff, now = Date.now()) {
   const r = row(sql, id);
   if (!r || !safeEqual(r.key, key)) return { error: "not_found" };
   if (!isPaid(r.status)) return { error: "not_paid" };
   const status = r.status === "paid" ? "submitted" : r.status;
+  const approved = currentVersion(parse(r.state));
   sql.exec("UPDATE projects SET handoff = ?, status = ?, updated_at = ? WHERE id = ?", JSON.stringify({ ...handoff, at: now }), status, now, id);
-  return { project: projectView(row(sql, id)) };
+  if (approved) {
+    sql.exec("INSERT OR REPLACE INTO studio_approved (project_id, html, label, at) VALUES (?, ?, ?, ?)", id, approved.html, approved.label, now);
+  }
+  return { project: projectView(row(sql, id)), approved: Boolean(approved) };
+}
+
+/** The version the customer handed over ({html, label, at}), or null. */
+export function studioApproved(sql, id) {
+  return sql.exec("SELECT html, label, at FROM studio_approved WHERE project_id = ?", id).toArray()[0] || null;
 }
 
 /** Paid projects for the admin page, newest first. */
@@ -231,7 +256,7 @@ export function studioTrials(sql, limit = 50) {
 /** One project for the admin page, with its work. */
 export function studioOrder(sql, id) {
   const r = row(sql, id);
-  return r ? { ...projectView(r), state: parse(r.state) } : null;
+  return r ? { ...projectView(r), state: parse(r.state), approved: studioApproved(sql, id) } : null;
 }
 
 export function setStudioOrderStatus(sql, id, status, now = Date.now()) {
@@ -255,6 +280,7 @@ export function cleanStudioProjects(sql, now = Date.now()) {
   const old = sql.exec("SELECT COUNT(*) AS n FROM projects WHERE status = 'free' AND updated_at < ?", cutoff).toArray()[0].n;
   sql.exec("DELETE FROM projects WHERE status = 'free' AND updated_at < ?", cutoff);
   sql.exec("DELETE FROM studio_owners WHERE project_id NOT IN (SELECT id FROM projects)");
+  sql.exec("DELETE FROM studio_approved WHERE project_id NOT IN (SELECT id FROM projects)");
   sql.exec("DELETE FROM studio_logins WHERE expires_at < ?", now);
   return old;
 }

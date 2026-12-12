@@ -2,12 +2,14 @@
 // Stripe Checkout. Docs: README.md, "Website-Studio: free prompts and payment".
 //   GET  /api/website-studio/project[?session_id=cs_…]  the visitor's project and the offer
 //   PUT  /api/website-studio/project                    keeps the work (versions, chat)
+//   POST /api/website-studio/import                     reads the visitor's current website (studio-import.js)
 //   POST /api/website-studio/project/claim              {token: "<id>.<key>"} opens a paid project on this device
 //   POST /api/website-studio/checkout                   {plan, social, terms, start} -> {url} of Stripe Checkout
 //   POST /api/website-studio/handoff                    the customer's details after payment -> e-mail to us
 //   POST /api/website-studio/stripe-webhook             Stripe events (signed with STRIPE_WEBHOOK_SECRET)
 // Payment is on when STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET are set and STUDIO_PAYWALL is not "false".
 // Without it the studio works as before (no prompt limit per project) and the projects are still kept.
+import { checkSiteUrl, readSite } from "./studio-import.js";
 import { desk } from "./desk.js";
 import { isEmail } from "./message.js";
 import { MAX_PAGE_HTML, stripDesign } from "./studio-html.js";
@@ -503,6 +505,21 @@ export async function settleEarlierCheckout(env, ctx, deps, sessionId) {
   return false;
 }
 
+/**
+ * "Schon eine Website?": reads the visitor's current website and returns its business facts and a description for
+ * the first AI step. Costs no AI step; the visitor must confirm the site is theirs (or that they may use it).
+ */
+async function importSite(request, env) {
+  const body = await readBody(request, 1000);
+  if (body?.allowed !== true) return json({ error: "consent" }, 422);
+  const url = checkSiteUrl(body.url);
+  if (!url) return json({ error: "url" }, 422);
+  if (!(await perIpHour(request, env, "studio-import", 15))) return json({ error: "rate" }, 429);
+  const site = await readSite(url);
+  if (site.error) return json({ error: site.error }, 422);
+  return json({ host: site.host, facts: site.facts, found: site.pages.map((p) => p.kind), brief: site.brief });
+}
+
 export function cleanHandoff(body) {
   const handoff = {
     name: clean(body?.name, 120),
@@ -664,7 +681,7 @@ async function notice(request, env, deps) {
 export async function handleStudioShop(request, env, ctx, deps, allowedOrigins) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "");
-  const routes = ["/api/website-studio/project", "/api/website-studio/project/claim", "/api/website-studio/checkout", "/api/website-studio/handoff", "/api/website-studio/cancel", "/api/website-studio/stripe-webhook"];
+  const routes = ["/api/website-studio/project", "/api/website-studio/project/claim", "/api/website-studio/checkout", "/api/website-studio/handoff", "/api/website-studio/cancel", "/api/website-studio/stripe-webhook", "/api/website-studio/import"];
   if (!routes.includes(path)) return null;
   if (!env.SUPPORT) return json({ error: "unavailable" }, 503);
 
@@ -678,5 +695,6 @@ export async function handleStudioShop(request, env, ctx, deps, allowedOrigins) 
   if (path === "/api/website-studio/project/claim") return claimProject(request, env, url);
   if (path === "/api/website-studio/checkout") return checkout(request, env, ctx, deps, url);
   if (path === "/api/website-studio/cancel") return notice(request, env, deps);
+  if (path === "/api/website-studio/import") return importSite(request, env);
   return handoff(request, env, ctx, deps);
 }

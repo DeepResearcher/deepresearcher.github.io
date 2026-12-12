@@ -121,6 +121,7 @@ not included.
 | `POST /api/website-studio/project/claim` | `{token}` from the project link: opens a paid project on another device |
 | `POST /api/website-studio/checkout` | `{plan, social, terms: true, start: true}` -> Stripe Checkout URL (hosted page, `metadata.app = "narli-studio"`, inclusive 19 % tax rate, invoice) |
 | `POST /api/website-studio/stripe-webhook` | signed Stripe events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `charge.refunded`, `customer.subscription.deleted`; events of other apps on the same Stripe account are ignored |
+| `POST /api/website-studio/import` | "Schon eine Website?": `{url, allowed: true}` -> reads up to 5 public pages of the visitor's site (home, Impressum, Kontakt, Leistungen, Über uns; `src/studio-import.js`) and returns `{host, facts, found, brief}`. No AI step; 15 per IP and hour; public hosts only, every redirect checked again; no images or logos are taken over |
 | `POST /api/website-studio/handoff` | the customer's details after payment (name, e-mail, phone, company, domain, message, channels) |
 | `POST /api/website-studio/cancel` | the forms `/kuendigen` ("Verträge hier kündigen", § 312k BGB) and `/widerrufen` ("Vertrag widerrufen", § 356a BGB): confirmation by e-mail to the customer, mail to the owner, a Social Media Start subscription with that e-mail ends at the end of the paid month |
 

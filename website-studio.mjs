@@ -24,6 +24,8 @@ const app = $("#v0-app");
 const log = $("#v0-log");
 const form = $("#v0-form");
 const input = $("#v0-input");
+const importForm = $("#v0-import");
+const importMsg = $("#v0-import-msg");
 const send = $("#v0-send");
 const chips = $("#v0-chips");
 const versionsSelect = $("#v0-versions");
@@ -421,6 +423,10 @@ form.addEventListener("submit", async (event) => {
     if (clean.length < 40) throw Object.assign(new Error("empty"), { code: "empty" });
     addVersion(clean, mode === "create" ? "Erster Entwurf" : text.length > 34 ? `${text.slice(0, 33)}…` : text);
     addMessage("studio", doneText(mode));
+    if (mode === "create") {
+      const missing = missingFacts(text, clean);
+      if (missing.length) addMessage("studio", `Bitte prüfen: ${missing.join(" und ")} aus Ihrer Beschreibung ${missing.length > 1 ? "fehlen" : "fehlt"} noch auf der Seite. Schreiben Sie mir z. B. „Füge im Kontaktbereich ${missing[0]} ein“.`);
+    }
     if (part) clearSelection();
   } catch (error) {
     if (error.code === "other_project") projectMoved();
@@ -436,6 +442,68 @@ form.addEventListener("submit", async (event) => {
   setBusy(false);
   if (!isLocked()) input.focus();
 });
+
+// ---------- "Schon eine Website?": the facts of the current website as the description ----------
+
+const importError = (code) => ({
+  consent: "Bitte bestätigen Sie, dass Sie die Inhalte dieser Website verwenden dürfen.",
+  url: "Bitte geben Sie eine Webadresse ein, z. B. www.ihre-firma.de.",
+  rate: "Zu viele Versuche in kurzer Zeit. Bitte warten Sie ein paar Minuten.",
+  blocked: "Diese Website lässt sich von uns nicht automatisch lesen. Beschreiben Sie Ihr Unternehmen einfach unten in ein paar Sätzen.",
+  empty: "Auf dieser Website konnten wir kaum Text lesen (sie wird wohl erst im Browser aufgebaut). Beschreiben Sie Ihr Unternehmen einfach unten in ein paar Sätzen.",
+  not_html: "Unter dieser Adresse ist keine Website. Prüfen Sie die Adresse.",
+}[code] || "Diese Website war nicht erreichbar. Prüfen Sie die Adresse, oder beschreiben Sie Ihr Unternehmen einfach unten in ein paar Sätzen.");
+
+importForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (busy) return;
+  const url = importForm.elements.url.value.trim();
+  if (!url) { showMessage(importMsg, importError("url")); importForm.elements.url.focus(); return; }
+  if (!importForm.elements.allowed.checked) { showMessage(importMsg, importError("consent")); return; }
+  showMessage(importMsg, "");
+  const button = $("#v0-import-send");
+  button.disabled = true;
+  button.textContent = "Wird gelesen …";
+  try {
+    const { ok, data } = await api("/import", { method: "POST", body: { url, allowed: true } });
+    if (ok && typeof data.brief === "string") {
+      input.value = data.brief;
+      addMessage("studio", importSummary(data));
+      input.focus();
+    } else {
+      showMessage(importMsg, importError(data.error));
+    }
+  } catch {
+    showMessage(importMsg, importError("network"));
+  }
+  button.disabled = false;
+  button.textContent = "Übernehmen";
+});
+
+function importSummary({ host, facts }) {
+  const got = [
+    facts.name && "Name", (facts.street || facts.plz) && "Adresse", facts.phone && "Telefon", facts.email && "E-Mail",
+    facts.hours && "Öffnungszeiten", facts.services?.length && "Leistungen",
+  ].filter(Boolean);
+  const lacking = [!facts.phone && "Telefon", !(facts.street || facts.plz) && "Adresse", !facts.hours && "Öffnungszeiten"].filter(Boolean);
+  return `Ich habe ${host} gelesen${got.length ? ` und ${got.join(", ")} übernommen` : ""}. Fotos und Logo übernehme ich nicht. `
+    + `Prüfen Sie die Beschreibung unten, ergänzen Sie ${lacking.length ? lacking.join(", ") + " und " : ""}Ihren Wunsch-Stil, und klicken Sie auf „Erstellen“.`;
+}
+
+/** Phone, e-mail and postcode named in the description ("Telefon: …") that the new page does not show. */
+function missingFacts(description, html) {
+  const text = new DOMParser().parseFromString(html, "text/html").body.textContent || "";
+  const digits = (value) => value.replace(/\D/g, "").replace(/^49/, "0");
+  const fact = (label) => (description.match(new RegExp(`^${label}:\\s*(.+)$`, "m")) || [])[1]?.trim() || "";
+  const missing = [];
+  const phone = fact("Telefon");
+  if (phone && digits(phone).length >= 6 && !digits(text).includes(digits(phone).replace(/^0/, ""))) missing.push(`die Telefonnummer ${phone}`);
+  const email = fact("E-Mail");
+  if (email && !text.toLowerCase().includes(email.toLowerCase())) missing.push(`die E-Mail-Adresse ${email}`);
+  const plz = (fact("Adresse").match(/\b\d{5}\b/) || [])[0];
+  if (plz && !text.includes(plz)) missing.push(`die Adresse ${fact("Adresse")}`);
+  return missing;
+}
 
 function doneText(mode) {
   const first = mode === "create"
@@ -462,6 +530,7 @@ function updateShop() {
   const locked = isLocked();
   lockBox.hidden = !locked;
   form.hidden = locked;
+  importForm.hidden = locked || hasOwn();
   if (locked && selection) clearSelection();
 
   const left = freeLeft();
@@ -1011,7 +1080,9 @@ async function start() {
   const hashNote = (location.hash.match(/^#konto=(google|fehler)$/) || [])[1] || "";
   // From a sector page (/website-fuer-…): a sample description of that sector goes into the input field.
   const sector = Object.hasOwn(SECTOR_IDEAS, params.get("branche") || "") ? SECTOR_IDEAS[params.get("branche")] : null;
-  if (back || token || loginToken || hashNote || params.has("branche")) history.replaceState(null, "", location.pathname + (loginToken || hashNote ? "" : location.hash));
+  // From a link like /website-studio?website=www.firma.de: the address goes into the "Schon eine Website?" field.
+  const website = (params.get("website") || "").slice(0, 300);
+  if (back || token || loginToken || hashNote || params.has("branche") || params.has("website")) history.replaceState(null, "", location.pathname + (loginToken || hashNote ? "" : location.hash));
   const note = takeNote(hashNote);
 
   let saved = null;
@@ -1045,6 +1116,7 @@ async function start() {
         : "Hallo! Beschreiben Sie Ihr Unternehmen in ein paar Sätzen: Name, Ort, Angebot und gewünschter Stil. Ich entwerfe daraus Ihre Website, und Sie verfeinern sie im Gespräch. In der Vorschau sehen Sie ein Beispiel." });
     }
     if (sector && !input.value) input.value = sector.text;
+    if (website) importForm.elements.url.value = website;
     try {
       const example = await (await fetch("/assets/website-studio/example-bakery.html?v=2")).text();
       versions = [{ html: sanitizeBody(example), label: "Beispiel", own: false }];

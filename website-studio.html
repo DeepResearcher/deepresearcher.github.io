@@ -17,8 +17,8 @@
   <link rel="stylesheet" href="/cookie-consent.css?v=20261115-1">
   <link rel="stylesheet" href="/light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="/support-chat.css?v=20261130-1">
-  <link rel="stylesheet" href="/website-studio.css?v=9">
-  <script type="module" src="/website-studio.mjs?v=11"></script>
+  <link rel="stylesheet" href="/website-studio.css?v=10">
+  <script type="module" src="/website-studio.mjs?v=12"></script>
   <script src="/contact-form.js?v=20261204-1" defer></script>
   <script src="/cookie-consent.js?v=20261115-2" defer></script>
   <script src="/support-chat.js?v=20261204-1" defer></script>
@@ -48,6 +48,16 @@
           <span id="v0-selection-label"></span>
           <button type="button" id="v0-selection-clear" aria-label="Auswahl aufheben">&times;</button>
         </div>
+        <form class="v0-import" id="v0-import" hidden>
+          <p class="v0-import-title"><strong>Schon eine Website?</strong> Geben Sie die Adresse ein. Wir übernehmen Name, Adresse, Kontakt, Öffnungszeiten und Leistungen in die Beschreibung.</p>
+          <div class="v0-import-row">
+            <label class="sr-only" for="v0-import-url">Adresse Ihrer bisherigen Website</label>
+            <input id="v0-import-url" name="url" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="z. B. www.ihre-firma.de">
+            <button type="submit" id="v0-import-send">Übernehmen</button>
+          </div>
+          <label class="v0-import-ok"><input type="checkbox" name="allowed"> Die Website gehört meinem Unternehmen, oder ich darf ihre Inhalte verwenden.</label>
+          <p class="v0-import-msg" id="v0-import-msg" role="status"></p>
+        </form>
         <form class="v0-composer" id="v0-form">
           <label class="sr-only" for="v0-input">Ihre Nachricht an das Studio</label>
           <textarea id="v0-input" rows="3" maxlength="1200" placeholder="Beschreiben Sie Ihr Unternehmen: Name, Ort, Angebot, gewünschter Stil …"></textarea>

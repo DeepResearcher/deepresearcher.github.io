@@ -5,7 +5,7 @@
 import { desk } from "./desk.js";
 import { FRAME_CSP, frameHtml } from "./studio.js";
 import { FREE_PROMPTS } from "./studio-shop.js";
-import { ORDER_STATUSES } from "./studio-store.js";
+import { ORDER_STATUSES, currentVersion } from "./studio-store.js";
 import { signedIn } from "./support-routes.js";
 
 const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
@@ -30,7 +30,7 @@ const PAGE = `<!doctype html>
 <title>Website-Studio siparişleri · NARLI DIGITAL</title>
 <link rel="stylesheet" href="/admin/destek/app.css?v=2">
 <link rel="stylesheet" href="/admin/destek/studio.css?v=3">
-<script src="/admin/destek/studio.js?v=4" defer></script>
+<script src="/admin/destek/studio.js?v=5" defer></script>
 </head>
 <body>
 <header class="top">
@@ -170,7 +170,11 @@ const SCRIPT = `
     try { o = await api("/api/admin/studio/" + encodeURIComponent(current)); } catch (e) { return; }
     const h = o.handoff || {};
     const versions = (o.state && o.state.versions) || [];
-    const html = versions.length ? versions[Math.min(o.state.current || 0, versions.length - 1)].html : "";
+    const latest = versions.length ? versions[Math.min(o.state.current || 0, versions.length - 1)].html : "";
+    // What the customer handed over; the studio may hold newer edits made after that.
+    const approved = o.approved || null;
+    const html = approved ? approved.html : latest;
+    const preview = "/api/admin/studio/" + encodeURIComponent(o.id) + "/preview";
     const status = el("select", { "aria-label": "Durum" }, ...Object.entries(STATUS).map(([value, label]) => {
       const option = el("option", { value }, label); if (value === o.status) option.selected = true; return option;
     }));
@@ -195,8 +199,13 @@ const SCRIPT = `
         el("div", { class: "box" }, el("h3", {}, "Müşterinin bilgileri"), h.at ? facts([
           ["Ad", h.name], ["E-posta", h.email], ["Telefon", h.phone], ["Firma", h.company], ["Domain", h.domain],
           ["Kanallar", (h.channels || []).join(", ")], ["Mesaj", h.message], ["Gönderildi", when(h.at)]]) : el("p", { class: "hint" }, "Müşteri henüz bilgilerini göndermedi.")),
-        el("div", { class: "box" }, el("h3", {}, "Tasarım"), versions.length
-          ? el("div", { class: "links" }, el("a", { href: "/api/admin/studio/" + encodeURIComponent(o.id) + "/preview", target: "_blank", rel: "noopener" }, "Tasarımı aç (" + versions.length + " versiyon)"), download)
+        el("div", { class: "box" }, el("h3", {}, "Tasarım"), approved
+          ? el("div", {},
+              el("p", { class: "hint" }, "Müşterinin onaylayıp gönderdiği sürüm (" + when(approved.at) + "). Yayına bu sürüm alınır." + (latest && latest !== approved.html ? " Müşteri sonrasında stüdyoda değişiklik yapmış." : "")),
+              el("div", { class: "links" }, el("a", { href: preview, target: "_blank", rel: "noopener" }, "Onaylanan sürümü aç"), download,
+                latest && latest !== approved.html ? el("a", { href: preview + "?surum=son", target: "_blank", rel: "noopener" }, "Son taslağı aç") : null))
+          : versions.length
+          ? el("div", { class: "links" }, el("a", { href: preview, target: "_blank", rel: "noopener" }, "Tasarımı aç (" + versions.length + " versiyon)"), download)
           : el("p", { class: "hint" }, "Kayıtlı tasarım yok.")),
         el("div", { class: "box" }, el("h3", {}, "Müşterinin stüdyodaki istekleri"),
           el("ol", { class: "chat" }, ...((o.state && o.state.chat) || []).filter((m) => m.role === "user").map((m) => el("li", {}, m.text))))));
@@ -237,8 +246,9 @@ export async function handleStudioAdmin(request, env) {
   const order = await desk(env).studioOrder(id);
   if (!order) return json({ error: "not_found" }, 404);
   if (preview) {
-    const versions = order.state?.versions || [];
-    const html = versions.length ? versions[Math.min(order.state.current || 0, versions.length - 1)].html : "<p style=\"padding:2rem;font-family:sans-serif\">Kayıtlı tasarım yok.</p>";
+    // The handed-over version unless the latest draft is asked for (?surum=son).
+    const html = (url.searchParams.get("surum") !== "son" && order.approved?.html) || currentVersion(order.state)?.html
+      || "<p style=\"padding:2rem;font-family:sans-serif\">Kayıtlı tasarım yok.</p>";
     return new Response(frameHtml(html), {
       headers: { "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": FRAME_CSP, "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", ...NO_STORE },
     });

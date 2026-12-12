@@ -7,7 +7,7 @@ import {
   FREE_PROMPTS, PAID_PROMPTS, PLANS, SOCIAL_START, cleanHandoff, cleanState, encodeForm, orderTotal, parseProjectToken, verifyStripeSignature,
 } from "../src/studio-shop.js";
 import {
-  attachStudioProject, cleanStudioProjects, createStudioProject, hashPassword, markStudioPaid, passwordMatches, saveStudioLogin, saveStudioState, studioAccountProjects,
+  attachStudioProject, cleanStudioProjects, createStudioProject, currentVersion, hashPassword, markStudioPaid, passwordMatches, saveStudioLogin, saveStudioState, studioAccountProjects,
   registerStudioUser, studioAccounts, studioProject, studioSessionEmail, studioStats, studioTrials, useStudioLink, useStudioPrompt, verifyStudioUser,
 } from "../src/studio-store.js";
 import { fakeDesk } from "./fake-desk.mjs";
@@ -575,4 +575,97 @@ test("admin stats count the accounts and list the latest", async () => {
   assert.deepEqual([byMail["pw@example.com"].password, byMail["pw@example.com"].verified, byMail["pw@example.com"].google], [true, false, false]);
   assert.deepEqual([byMail["g@gmail.com"].google, byMail["g@gmail.com"].verified, byMail["g@gmail.com"].projects], [true, true, 0]);
   assert.equal(JSON.stringify(list).includes("pbkdf2"), false);
+});
+
+test("two tabs, one cookie: a tab may not save, prompt, pay or hand off into a project opened in another tab", async () => {
+  const { call } = setup();
+  const first = await call(request("/api/website-studio", { body: create }));
+  const cookieA = cookieOf(first);
+  const a = parseProjectToken(cookieA.split("=")[1]);
+  assert.equal(first.headers.get("X-Studio-Project"), a.id, "the AI answer names the project it was counted for");
+  const cookieB = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const b = parseProjectToken(cookieB.split("=")[1]);
+  assert.notEqual(a.id, b.id);
+  const { project } = await (await call(request("/api/website-studio/project", { method: "GET", cookie: cookieB }))).json();
+  assert.equal(project.ref, b.id);
+
+  // The cookie now names B, but the tab still shows A.
+  const state = { versions: [{ html: "<h1>Projekt A</h1>", label: "A" }], current: 0, chat: [], brief: "A" };
+  const stale = { cookie: cookieB, headers: { "X-Studio-Project": a.id } };
+  const put = await call(request("/api/website-studio/project", { method: "PUT", body: { state }, ...stale }));
+  assert.equal(put.status, 409);
+  assert.deepEqual(await put.json(), { error: "other_project" });
+  assert.equal((await call(request("/api/website-studio", { body: create, ...stale }))).status, 409);
+  assert.equal((await call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true, start: true }, ...stale }))).status, 409);
+  assert.equal((await call(request("/api/website-studio/handoff", { body: { name: "Anna", email: "a@example.com" }, ...stale }))).status, 409);
+  const kept = (await (await call(request("/api/website-studio/project", { method: "GET", cookie: cookieB }))).json()).project;
+  assert.equal(kept.state, null, "B was not overwritten");
+  assert.equal(kept.prompts, 1, "and the refused AI step was not counted");
+
+  // The right project, or a page from before the check (no header), still saves.
+  assert.equal((await call(request("/api/website-studio/project", { method: "PUT", body: { state }, cookie: cookieB, headers: { "X-Studio-Project": b.id } }))).status, 200);
+  assert.equal((await call(request("/api/website-studio/project", { method: "PUT", body: { state }, cookie: cookieB }))).status, 200);
+});
+
+test("the handed-over version is kept apart; later edits in the studio do not change it", async () => {
+  const { call, desk } = setup();
+  const cookie = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const token = parseProjectToken(cookie.split("=")[1]);
+  const put = (versions, current) => call(request("/api/website-studio/project", { method: "PUT", body: { state: { versions, current, chat: [], brief: "" } }, cookie }));
+  await put([{ html: "<h1>Eins</h1>", label: "Erster Entwurf" }, { html: "<h1>Zwei</h1>", label: "grün" }], 1);
+  await desk.stub.markStudioPaid(token.id, { plan: "diy", social: "", email: "anna@example.com", amount: 3990, checkoutId: "cs_x" });
+  assert.equal((await desk.stub.studioOrder(token.id)).approved, null);
+  assert.equal((await call(request("/api/website-studio/handoff", { body: { name: "Anna", email: "anna@example.com" }, cookie }))).status, 200);
+  const handed = await desk.stub.studioOrder(token.id);
+  assert.equal(handed.approved.html, "<h1>Zwei</h1>");
+  assert.equal(handed.approved.label, "grün");
+  assert.ok(handed.approved.at > 0);
+
+  await put([{ html: "<h1>Eins</h1>", label: "Erster Entwurf" }, { html: "<h1>Zwei</h1>", label: "grün" }, { html: "<h1>Drei</h1>", label: "später" }], 2);
+  const later = await desk.stub.studioOrder(token.id);
+  assert.equal(later.approved.html, "<h1>Zwei</h1>", "still what was handed over");
+  assert.equal(later.state.versions[2].html, "<h1>Drei</h1>", "the newer draft is there too");
+  assert.equal(currentVersion(later.state).html, "<h1>Drei</h1>");
+  assert.equal(currentVersion({ versions: [] }), null);
+});
+
+test("a new checkout closes the earlier open payment page; a completed one is booked instead of paid twice", async (t) => {
+  const { call, desk } = setup();
+  const cookie = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const id = parseProjectToken(cookie.split("=")[1]).id;
+  const sent = [];
+  let earlier = { id: "cs_test_first", status: "open" };
+  let count = 0;
+  t.mock.method(globalThis, "fetch", async (url, init = {}) => {
+    const u = String(url);
+    sent.push(`${init.method || "GET"} ${u.replace("https://api.stripe.com/v1/", "")}`);
+    if (u.includes("/tax_rates") && init.method === "GET") return Response.json({ data: [{ id: "txr_19", percentage: 19, inclusive: true, active: true, metadata: { app: "narli-studio" } }] });
+    if (u.endsWith("/tax_rates")) return Response.json({ id: "txr_19" });
+    if (u.endsWith("/checkout/sessions/cs_test_first")) return Response.json(earlier);
+    if (u.endsWith("/expire")) return Response.json({ ...earlier, status: "expired" });
+    count += 1;
+    return Response.json({ id: count === 1 ? "cs_test_first" : `cs_test_next${count}`, url: "https://checkout.stripe.com/c/pay/x" });
+  });
+  const pay = () => call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true, start: true }, cookie }));
+
+  assert.equal((await pay()).status, 200);
+  assert.equal(sent.some((s) => s.includes("expire")), false, "nothing to close the first time");
+  sent.length = 0;
+  assert.equal((await pay()).status, 200);
+  assert.ok(sent.includes("POST checkout/sessions/cs_test_first/expire"), "the open page is closed first");
+  assert.ok(sent.indexOf("POST checkout/sessions/cs_test_first/expire") < sent.indexOf("POST checkout/sessions"));
+
+  // The stored session is cs_test_next2 now; make the next look at a first one that was paid meanwhile.
+  await desk.stub.startStudioCheckout(id, parseProjectToken(cookie.split("=")[1]).key, { id: "cs_test_first", plan: "diy" });
+  earlier = session(id, { id: "cs_test_first", payment_status: "unpaid" });
+  const pending = await pay();
+  assert.equal(pending.status, 409);
+  assert.deepEqual(await pending.json(), { error: "payment_pending" });
+
+  earlier = session(id, { id: "cs_test_first" });
+  sent.length = 0;
+  const paid = await pay();
+  assert.deepEqual(await paid.json(), { error: "paid" });
+  assert.equal(sent.includes("POST checkout/sessions"), false, "no second payment page");
+  assert.equal((await desk.stub.studioOrder(id)).status, "paid");
 });

@@ -92,7 +92,7 @@ let brief = "";
 let frameReady = false;
 let pending = null;
 let offer = { paywall: false, free: 3, paidPrompts: 200 };
-let project = null; // the server's view of this visitor's project: { status, paid, plan, social, left, email, handoffSent, link }
+let project = null; // the server's view of this visitor's project: { status, paid, plan, social, left, email, handoffSent, link, ref }
 let syncTimer = 0;
 let account = null; // signed in: { email, projects: [{ id, paid, prompts, updatedAt, brief, versions, current }] }
 
@@ -105,14 +105,28 @@ function freeLeft() {
   return typeof project?.left === "number" ? project.left : offer.free;
 }
 
+// All tabs share one project cookie. Every request names the project this tab shows, so the server refuses to save
+// into another project that was opened in a second tab meanwhile ("other_project").
+const projectHeader = () => (project?.ref ? { "X-Studio-Project": project.ref } : {});
+const MOVED_TEXT = "In einem anderen Tab wurde inzwischen ein anderes Projekt geöffnet. Damit nichts überschrieben wird, speichert dieser Tab nicht mehr. Bitte laden Sie die Seite neu.";
+let moved = false;
+
+function projectMoved() {
+  if (moved) return;
+  moved = true;
+  clearTimeout(syncTimer);
+  addMessage("studio", MOVED_TEXT);
+}
+
 async function api(path, { method = "GET", body } = {}) {
   const response = await fetch(`${API}${path}`, {
     method,
-    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    headers: { ...projectHeader(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
   });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 409 && data.error === "other_project") projectMoved();
   return { ok: response.ok, status: response.status, data };
 }
 
@@ -279,7 +293,7 @@ $("#v0-full").addEventListener("click", () => {
 async function stream(body, onText) {
   const response = await fetch(API, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...projectHeader(), "Content-Type": "application/json" },
     body: JSON.stringify(body),
     credentials: "same-origin",
   });
@@ -288,6 +302,8 @@ async function stream(body, onText) {
     throw Object.assign(new Error(error.error || "unavailable"), { code: error.error || "unavailable", status: response.status });
   }
   noteLeft(response.headers.get("X-Studio-Left"));
+  const ref = response.headers.get("X-Studio-Project");
+  if (ref && project) project.ref = ref;
   const header = response.headers.get("X-Studio-Images");
   const images = header === null ? null : new Set(header.split(" ").filter(Boolean));
   const reader = response.body.getReader();
@@ -407,7 +423,8 @@ form.addEventListener("submit", async (event) => {
     addMessage("studio", doneText(mode));
     if (part) clearSelection();
   } catch (error) {
-    addMessage("studio", errorText(error));
+    if (error.code === "other_project") projectMoved();
+    else addMessage("studio", errorText(error));
     if (versions[current]) showInFrame(versions[current].html, true);
     if (!own) input.value = text;
     if (error.code === "locked") noteLeft("0");
@@ -536,6 +553,8 @@ const checkoutError = (code) => ({
   consent: "Bitte bestätigen Sie beide Punkte, damit wir mit Ihrer Website starten können.",
   rate: "Zu viele Versuche in kurzer Zeit. Bitte warten Sie ein paar Minuten.",
   payment_off: "Die Online-Zahlung ist gerade nicht verfügbar. Fragen Sie gern unverbindlich ein Angebot an.",
+  payment_pending: "Ihre Zahlung für dieses Projekt ist eingegangen und wird von der Bank noch bestätigt. Sie bekommen eine E-Mail, sobald es weitergeht.",
+  other_project: MOVED_TEXT,
 }[code] || "Die Zahlungsseite konnte nicht geöffnet werden. Bitte versuchen Sie es noch einmal oder schreiben Sie uns über „Fragen?“.");
 
 checkoutForm.addEventListener("submit", async (event) => {
@@ -647,6 +666,7 @@ const handoffError = (code) => ({
   email: "Bitte geben Sie eine gültige E-Mail-Adresse an.",
   rate: "Zu viele Versuche in kurzer Zeit. Bitte warten Sie ein paar Minuten.",
   not_paid: "Für dieses Projekt ist noch keine Zahlung eingegangen.",
+  other_project: MOVED_TEXT,
 }[code] || "Das hat nicht geklappt. Bitte versuchen Sie es noch einmal oder schreiben Sie an info@narli-digital.de.");
 
 handoffForm.addEventListener("submit", async (event) => {
@@ -932,7 +952,7 @@ function save() {
       channels: Array.from(channels.querySelectorAll("input:checked"), (field) => field.value),
     }));
   } catch { /* storage full or blocked: the studio still works */ }
-  if (project) {
+  if (project && !moved) {
     clearTimeout(syncTimer);
     syncTimer = setTimeout(() => { syncNow().catch(() => {}); }, SYNC_AFTER_MS);
   }
@@ -941,17 +961,17 @@ function save() {
 /** Sends the work to the server right away (before payment, handoff and leaving the page). */
 async function syncNow() {
   clearTimeout(syncTimer);
-  if (!project) return false;
+  if (!project || moved) return false;
   const { ok } = await api("/project", { method: "PUT", body: { state: snapshot() } });
   return ok;
 }
 
 window.addEventListener("pagehide", () => {
-  if (!project || !syncTimer) return;
+  if (!project || !syncTimer || moved) return;
   clearTimeout(syncTimer);
   fetch(`${API}/project`, {
     method: "PUT", keepalive: true, credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...projectHeader(), "Content-Type": "application/json" },
     body: JSON.stringify({ state: snapshot() }),
   }).catch(() => {});
 });

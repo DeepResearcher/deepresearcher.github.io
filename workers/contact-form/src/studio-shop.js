@@ -70,6 +70,17 @@ export function readProjectCookie(request) {
   return match ? parseProjectToken(decodeURIComponent(match[1])) : null;
 }
 
+/**
+ * True when the browser tab works on another project than the cookie names. All tabs share one cookie, so opening a
+ * project under "Meine Projekte" in one tab moves the cookie away from the project another tab still shows; that tab
+ * must not save its work (or pay, or hand off) into the newly opened project. Tabs send the project they show in
+ * this header; requests without it (a page loaded before this check existed) are let through.
+ */
+export function otherProject(request, token) {
+  const ref = request.headers.get("X-Studio-Project");
+  return Boolean(ref && token && ref !== token.id);
+}
+
 /** Shared by www and the bare domain, so a project survives a switch between them. */
 export function projectCookie({ id, key }, host) {
   const domain = /(^|\.)narli-digital\.de$/.test(host) ? "; Domain=narli-digital.de" : "";
@@ -98,6 +109,7 @@ export async function chargePrompt(request, env) {
   const paywall = paywallOn(env);
   const limits = { free: paywall ? FREE_PROMPTS : Number.MAX_SAFE_INTEGER, paid: PAID_PROMPTS };
   let token = readProjectCookie(request);
+  if (otherProject(request, token)) return { error: "other_project", status: 409, cookie: null };
   let cookie = null;
   let used = token ? await desk(env).useStudioPrompt(token.id, token.key, limits) : { error: "not_found" };
   if (used.error === "not_found") {
@@ -366,6 +378,7 @@ export function clientView(project, token, origin, env) {
     left: paid ? FREE_PROMPTS + PAID_PROMPTS - project.prompts : paywall ? Math.max(FREE_PROMPTS - project.prompts, 0) : null,
     email: paid ? project.email : "",
     handoffSent: Boolean(project.handoff?.at),
+    ref: token.id,
     link: paid ? `${origin}/website-studio?projekt=${token.id}.${token.key}` : null,
     state: project.state && Array.isArray(project.state.versions) ? project.state : null,
   };
@@ -413,6 +426,7 @@ async function getProject(request, env, ctx, deps, url) {
 async function putProject(request, env) {
   const token = readProjectCookie(request);
   if (!token) return json({ error: "not_found" }, 404);
+  if (otherProject(request, token)) return json({ error: "other_project" }, 409);
   const body = await readBody(request, 1_200_000);
   const state = cleanState(body?.state);
   if (!state) return json({ error: "state" }, 422);
@@ -431,7 +445,7 @@ async function claimProject(request, env, url) {
   return json({ project: clientView(project, token, url.origin, env), offer: offer(env) }, 200, { "Set-Cookie": projectCookie(token, url.hostname) });
 }
 
-async function checkout(request, env, url) {
+async function checkout(request, env, ctx, deps, url) {
   if (!paywallOn(env)) return json({ error: "payment_off" }, 503);
   const body = await readBody(request, 4000);
   const plan = PLANS[body?.plan] ? body.plan : null;
@@ -439,6 +453,7 @@ async function checkout(request, env, url) {
   if (body.terms !== true || body.start !== true) return json({ error: "consent" }, 422);
   if (!(await perIpHour(request, env, "studio-checkout", 20))) return json({ error: "rate" }, 429);
   let token = readProjectCookie(request);
+  if (otherProject(request, token)) return json({ error: "other_project" }, 409);
   let cookie = null;
   if (!token || !(await desk(env).studioProject(token.id, token.key))) {
     token = await newProject(env);
@@ -446,6 +461,8 @@ async function checkout(request, env, url) {
   }
   const project = await desk(env).studioProject(token.id, token.key);
   if (isPaidStatus(project.status)) return json({ error: "paid" }, 409);
+  const earlier = await settleEarlierCheckout(env, ctx, deps, project.checkout?.id);
+  if (earlier) return json({ error: earlier }, 409);
   const social = body.social === true;
   try {
     const session = await stripe(env, "POST", "checkout/sessions", await checkoutParams(env, { project: token.id, plan, social, origin: url.origin }));
@@ -457,6 +474,33 @@ async function checkout(request, env, url) {
     console.error("studio: creating the checkout session failed:", error?.message || String(error));
     return json({ error: "stripe" }, 502);
   }
+}
+
+/**
+ * Only one payment page per project may be open, so a second tab (or a second click after "back") cannot lead to a
+ * second payment. The earlier session is closed at Stripe before a new one is made. If it was completed meanwhile,
+ * no new one is made: "paid" (booked now, in case the webhook has not arrived yet) or "payment_pending" (a bank
+ * payment that Stripe still has to confirm). Otherwise false.
+ */
+export async function settleEarlierCheckout(env, ctx, deps, sessionId) {
+  if (typeof sessionId !== "string" || !/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return false;
+  let earlier;
+  try {
+    earlier = await stripe(env, "GET", `checkout/sessions/${sessionId}`);
+  } catch (error) {
+    console.error("studio: reading the earlier checkout session failed:", error?.message || String(error));
+    return false;
+  }
+  if (earlier.status === "complete") {
+    const result = await applySession(env, ctx, deps, earlier);
+    return result.project ? "paid" : result.pending ? "payment_pending" : false;
+  }
+  if (earlier.status === "open") {
+    await stripe(env, "POST", `checkout/sessions/${sessionId}/expire`).catch((error) => {
+      console.error("studio: closing the earlier checkout session failed:", error?.message || String(error));
+    });
+  }
+  return false;
 }
 
 export function cleanHandoff(body) {
@@ -477,6 +521,7 @@ export function cleanHandoff(body) {
 async function handoff(request, env, ctx, deps) {
   const token = readProjectCookie(request);
   if (!token) return json({ error: "not_found" }, 404);
+  if (otherProject(request, token)) return json({ error: "other_project" }, 409);
   const body = await readBody(request, 8000);
   const { handoff: details, error } = cleanHandoff(body);
   if (error) return json({ error }, 422);
@@ -631,7 +676,7 @@ export async function handleStudioShop(request, env, ctx, deps, allowedOrigins) 
   if (path === "/api/website-studio/project") return request.method === "PUT" ? putProject(request, env) : json({ error: "method" }, 405, { Allow: "GET, PUT" });
   if (request.method !== "POST") return json({ error: "method" }, 405, { Allow: "POST" });
   if (path === "/api/website-studio/project/claim") return claimProject(request, env, url);
-  if (path === "/api/website-studio/checkout") return checkout(request, env, url);
+  if (path === "/api/website-studio/checkout") return checkout(request, env, ctx, deps, url);
   if (path === "/api/website-studio/cancel") return notice(request, env, deps);
   return handoff(request, env, ctx, deps);
 }

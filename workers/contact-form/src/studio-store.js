@@ -181,10 +181,34 @@ export function studioStats(sql, { free = 3, now = Date.now() } = {}) {
       free, now - DAY, now - 7 * DAY, now - 30 * DAY,
     )
     .toArray()[0];
+  const u = sql
+    .exec(
+      `SELECT COUNT(*) AS accounts, COALESCE(SUM(google_sub != ''), 0) AS google,
+         COALESCE(SUM(password != ''), 0) AS password, COALESCE(SUM(created_at >= ?), 0) AS week
+       FROM studio_users`,
+      now - 7 * DAY,
+    )
+    .toArray()[0];
   return {
     projects: r.projects, prompts: r.prompts, locked: r.locked, paid: r.paid, saved: r.saved,
     day: r.day, week: r.week, month: r.month, keepDays: FREE_KEEP_DAYS,
+    accounts: u.accounts, accountsGoogle: u.google, accountsPassword: u.password, accountsWeek: u.week,
   };
+}
+
+/** The latest accounts for the admin page: address, when, how they sign in, how many projects they keep. */
+export function studioAccounts(sql, limit = 50) {
+  return sql
+    .exec(
+      `SELECT u.email, u.created_at, u.google_sub != '' AS google, u.password != '' AS password,
+         u.verified_at IS NOT NULL AS verified, (SELECT COUNT(*) FROM studio_owners o WHERE o.email = u.email) AS projects
+       FROM studio_users u ORDER BY u.created_at DESC LIMIT ?`,
+      limit,
+    )
+    .toArray()
+    .map((r) => ({
+      email: r.email, createdAt: r.created_at, google: !!r.google, password: !!r.password, verified: !!r.verified, projects: r.projects,
+    }));
 }
 
 /** The latest free projects for the admin page: when, how many AI steps, what the visitor described. */

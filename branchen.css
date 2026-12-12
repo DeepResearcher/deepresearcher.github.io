@@ -1,0 +1,60 @@
+/* Sector pages (/website-branchen, /website-fuer-…), built by tools/build-branchen-pages.mjs. */
+.sector-crumbs {
+  font-size: 0.9rem;
+  margin-bottom: 0.75rem;
+  opacity: 0.8;
+}
+.sector-crumbs a { color: inherit; }
+
+.sector-hero-note {
+  font-size: 0.95rem;
+  margin-top: 0.75rem;
+  opacity: 0.85;
+}
+
+.sector-sample-shell { max-width: 820px; }
+.sector-sample {
+  margin: 1.5rem 0;
+  padding: 1.25rem 1.5rem;
+  border-left: 4px solid var(--accent, #2bb3a3);
+  border-radius: 12px;
+  background: rgba(127, 127, 127, 0.08);
+}
+.sector-sample blockquote {
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 1.6;
+}
+.sector-sample figcaption {
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+  opacity: 0.7;
+}
+
+.sector-plans .check-list { margin-top: 1rem; }
+
+.sector-hub-title {
+  font-size: 1.25rem;
+  margin: 0.5rem 0;
+}
+.sector-hub-title a { color: inherit; text-decoration: none; }
+.sector-hub-title a:hover, .sector-hub-title a:focus-visible { text-decoration: underline; }
+.sector-hub-note { margin-top: 2rem; }
+
+.sector-others h2 { font-size: 1.25rem; margin-bottom: 1rem; }
+.sector-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Links inside running text look like links. */
+.sector-page main p a:not(.button),
+.sector-links a {
+  color: var(--accent-ink, #087b6d);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -59,6 +59,11 @@
 .v0-msg-user p { background: #dff5f0; border-top-right-radius: 4px; }
 .v0-selection { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 14px 8px; padding: 7px 10px; border: 1px solid #bfe7df; border-radius: 10px; background: #eef8f6; color: var(--st-accent-text); font-size: .8125rem; font-weight: 700; }
 .v0-selection button { border: 0; background: none; font-size: 1.1rem; line-height: 1; color: var(--st-muted); }
+.studio .checkout-login { margin: 10px 0 0; padding: 9px 12px; border-radius: 10px; background: #f3fbf9; border: 1px solid #c9ebe4; font-size: .84rem; line-height: 1.45; }
+.studio .account-panel { display: grid; gap: 2px; margin: 0 0 12px; padding: 11px 14px; border-radius: 12px; border: 1px solid #9fd9cf; background: #f3fbf9; color: inherit; text-decoration: none; }
+.studio .account-panel strong { color: #0f766e; }
+.studio .account-panel span { font-size: .84rem; color: var(--st-muted, #52607a); }
+.studio .account-panel:hover, .studio .account-panel:focus-visible { border-color: #20bfa9; }
 .v0-import { margin: 0 12px 8px; padding: 10px; border: 1px dashed #9fd9cf; border-radius: 14px; background: #f3fbf9; font-size: .84rem; }
 .v0-import-title { margin: 0 0 8px; color: var(--st-text); line-height: 1.45; }
 .v0-import-row { display: flex; gap: 6px; }

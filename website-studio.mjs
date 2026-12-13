@@ -10,6 +10,8 @@ import { describeElement, extractHtml, replaceElement, sanitizeBody } from "/web
 import { SECTOR_IDEAS } from "/website-studio-branchen.mjs?v=1";
 
 const STORE = "nd-website-studio-v2";
+// What to do once signed in (kept in this tab over the reload or the trip to Google): {next: "checkout" | "panel", …}.
+const AFTER = "nd-website-studio-after";
 const API = "/api/website-studio";
 const MAX_VERSIONS = 12;
 const RENDER_EVERY_MS = 350;
@@ -605,6 +607,7 @@ function updatePlan() {
   channels.hidden = !social;
   const pay = offer.paywall;
   consents.hidden = !pay;
+  $("#checkout-login").hidden = !pay || Boolean(account);
   planSecure.hidden = !pay;
   checkoutButton.hidden = !pay;
   checkoutButton.disabled = busy;
@@ -624,6 +627,7 @@ const checkoutError = (code) => ({
   payment_off: "Die Online-Zahlung ist gerade nicht verfügbar. Fragen Sie gern unverbindlich ein Angebot an.",
   payment_pending: "Ihre Zahlung für dieses Projekt ist eingegangen und wird von der Bank noch bestätigt. Sie bekommen eine E-Mail, sobald es weitergeht.",
   other_project: MOVED_TEXT,
+  other_account: "Dieses Projekt ist unter einer anderen E-Mail-Adresse gespeichert. Melden Sie sich mit dieser Adresse an, um es zu bestellen.",
 }[code] || "Die Zahlungsseite konnte nicht geöffnet werden. Bitte versuchen Sie es noch einmal oder schreiben Sie uns über „Fragen?“.");
 
 checkoutForm.addEventListener("submit", async (event) => {
@@ -634,6 +638,7 @@ checkoutForm.addEventListener("submit", async (event) => {
     showMessage(checkoutMsg, checkoutError("consent"));
     return;
   }
+  if (!account) return signInToOrder();
   showMessage(checkoutMsg, "");
   checkoutButton.disabled = true;
   checkoutButton.textContent = "Weiter zur Zahlung …";
@@ -652,6 +657,12 @@ checkoutForm.addEventListener("submit", async (event) => {
       await loadProject();
       packageDialog.close();
       openShop();
+    } else if (data.error === "signed_out") {
+      account = null;
+      checkoutButton.disabled = false;
+      checkoutButton.textContent = "Zahlungspflichtig bestellen";
+      signInToOrder();
+      return;
     } else {
       showMessage(checkoutMsg, checkoutError(data.error));
     }
@@ -661,6 +672,35 @@ checkoutForm.addEventListener("submit", async (event) => {
   checkoutButton.disabled = false;
   checkoutButton.textContent = "Zahlungspflichtig bestellen";
 });
+
+/** Ordering needs an account: sign in (or make one) first, then the order goes on where it stopped. */
+function signInToOrder() {
+  remember({
+    next: "checkout",
+    plan: chosenPlan(),
+    social: checkoutForm.elements.social.checked,
+    channels: Array.from(channels.querySelectorAll("input:checked"), (field) => field.value),
+  });
+  save();
+  packageDialog.close();
+  accountPurpose = "order";
+  accountMode = "register";
+  openAccount();
+}
+
+function remember(after) {
+  try { sessionStorage.setItem(AFTER, JSON.stringify(after)); } catch { /* blocked: the visitor clicks again after signing in */ }
+}
+
+function takeAfter() {
+  try {
+    const after = JSON.parse(sessionStorage.getItem(AFTER) || "null");
+    sessionStorage.removeItem(AFTER);
+    return after && typeof after === "object" ? after : null;
+  } catch {
+    return null;
+  }
+}
 
 // A free, non-binding request instead of paying online (and the only way while online payment is off).
 request.addEventListener("click", async () => {
@@ -775,6 +815,9 @@ handoffForm.addEventListener("submit", async (event) => {
 // ---------- accounts: e-mail and password, Google, or a sign-in link by e-mail ----------
 
 const INTRO_OUT = accountIntro.textContent;
+const INTRO_ORDER = "Für die Bestellung brauchen Sie ein kostenloses Konto. Erstellen Sie eins oder melden Sie sich an; danach geht es direkt weiter. Ihr Entwurf bleibt erhalten.";
+const INTRO_PANEL = "Melden Sie sich an, um Ihren Kundenbereich zu öffnen: Stand Ihrer Website, Änderungen, Rechnungen und Abo.";
+let accountPurpose = null; // "order" or "panel": why the dialog asks to sign in
 const NOTE_KEY = "nd-website-studio-note";
 let accountMode = "login"; // or "register"
 let methods = { google: false, minPassword: 8 };
@@ -786,7 +829,8 @@ function updateAccount() {
   accountOut.hidden = signedIn;
   accountIn.hidden = !signedIn;
   accountTitle.textContent = signedIn ? "Ihre Projekte" : accountMode === "register" ? "Konto erstellen" : "Anmelden";
-  accountIntro.textContent = signedIn ? `Angemeldet als ${account.email}. Ihre Projekte sind gespeichert und auf jedem Gerät abrufbar.` : INTRO_OUT;
+  accountIntro.textContent = signedIn ? `Angemeldet als ${account.email}. Ihre Projekte sind gespeichert und auf jedem Gerät abrufbar.`
+    : accountPurpose === "order" ? INTRO_ORDER : accountPurpose === "panel" ? INTRO_PANEL : INTRO_OUT;
   $("#account-google-box").hidden = !methods.google;
   for (const button of document.querySelectorAll("[data-account-mode]")) button.setAttribute("aria-pressed", String(button.dataset.accountMode === accountMode));
   accountSend.textContent = accountMode === "register" ? "Konto erstellen" : "Anmelden";
@@ -854,6 +898,12 @@ async function openAccount() {
 accountButton.addEventListener("click", openAccount);
 for (const button of document.querySelectorAll("[data-open-account]")) button.addEventListener("click", openAccount);
 for (const button of document.querySelectorAll("[data-account-close]")) button.addEventListener("click", () => accountDialog.close());
+// Closed without signing in: the order (or the panel) does not go on by itself later.
+accountDialog.addEventListener("close", () => {
+  if (account) return;
+  accountPurpose = null;
+  takeAfter();
+});
 accountDialog.addEventListener("click", (event) => { if (event.target === accountDialog) accountDialog.close(); });
 for (const button of document.querySelectorAll("[data-account-mode]")) {
   button.addEventListener("click", () => {
@@ -1082,7 +1132,10 @@ async function start() {
   const sector = Object.hasOwn(SECTOR_IDEAS, params.get("branche") || "") ? SECTOR_IDEAS[params.get("branche")] : null;
   // From a link like /website-studio?website=www.firma.de: the address goes into the "Schon eine Website?" field.
   const website = (params.get("website") || "").slice(0, 300);
-  if (back || token || loginToken || hashNote || params.has("branche") || params.has("website")) history.replaceState(null, "", location.pathname + (loginToken || hashNote ? "" : location.hash));
+  // From the customer panel: sign in for it (?anmelden=kundenbereich), or hand over the changes (?veroeffentlichen=1).
+  const toPanel = params.get("anmelden") === "kundenbereich";
+  const publish = params.get("veroeffentlichen") === "1";
+  if (back || token || loginToken || hashNote || toPanel || publish || params.has("branche") || params.has("website")) history.replaceState(null, "", location.pathname + (loginToken || hashNote ? "" : location.hash));
   const note = takeNote(hashNote);
 
   let saved = null;
@@ -1101,6 +1154,11 @@ async function start() {
     if (!signedIn) await loadAccount();
   } catch { /* offline or the API is down: the studio still works in this tab */ }
   updateAccount();
+  const after = takeAfter();
+  if (account && (toPanel || after?.next === "panel")) {
+    location.replace("/kundenbereich");
+    return;
+  }
 
   // The server's copy wins (it is what was paid for and what other devices see); else this tab's.
   const fromServer = project?.state && restore(project.state);
@@ -1139,6 +1197,21 @@ async function start() {
   if (note && noteMessage(note)) addMessage("studio", noteMessage(note));
   if (back === "cancel") addMessage("studio", "Die Zahlung wurde abgebrochen. Ihr Entwurf ist weiter gespeichert; Sie können jederzeit unter „Website fertigstellen“ fortfahren.");
   if (back === "success") await afterPayment(sessionId);
+  else if (publish && project?.paid) openHandoff();
+  else if (toPanel) {
+    remember({ next: "panel" });
+    accountPurpose = "panel";
+    accountMode = "login";
+    openAccount();
+  } else if (account && after?.next === "checkout" && offer.paywall && !project?.paid) {
+    // Signed in to order: back to the packages, as they were chosen.
+    if (PLAN_CENTS[after.plan]) checkoutForm.elements.plan.value = after.plan;
+    checkoutForm.elements.social.checked = after.social === true;
+    const chosen = new Set(Array.isArray(after.channels) ? after.channels : []);
+    for (const field of channels.querySelectorAll("input")) field.checked = chosen.has(field.value);
+    openShop();
+    showMessage(checkoutMsg, `Sie sind angemeldet als ${account.email}. Bestätigen Sie die beiden Punkte und klicken Sie auf „Zahlungspflichtig bestellen“.`, true);
+  }
 }
 
 /** Back from Stripe: the webhook (or the session check) marks the project as paid, usually within seconds. */
@@ -1153,9 +1226,10 @@ async function afterPayment(sessionId) {
     addMessage("studio", "Danke! Ihre Zahlung wird noch bestätigt. Laden Sie die Seite in einer Minute neu. Falls es länger dauert, schreiben Sie uns über „Hilfe“, wir kümmern uns sofort darum.");
     return;
   }
-  addMessage("studio", project.plan === "service"
-    ? "Vielen Dank für Ihre Bestellung! Schicken Sie uns jetzt Ihre Angaben, dann gestalten wir Ihre Website fertig. Die Rechnung kommt per E-Mail."
-    : `Vielen Dank für Ihre Bestellung! Das Studio ist freigeschaltet: Sie haben jetzt ${steps(freeLeft())} und sehen den HTML-Code. Wenn Ihre Website fertig ist, klicken Sie oben auf „Veröffentlichen lassen“. Die Rechnung kommt per E-Mail.`);
+  const confirmation = " Eine Bestätigung mit allen Schritten haben wir Ihnen per E-Mail geschickt, die Rechnung kommt separat. Den Stand Ihrer Website sehen Sie jederzeit im Kundenbereich (unter „Meine Projekte“).";
+  addMessage("studio", (project.plan === "service"
+    ? "Vielen Dank für Ihre Bestellung! Schicken Sie uns jetzt Ihre Angaben, dann gestalten wir Ihre Website fertig."
+    : `Vielen Dank für Ihre Bestellung! Das Studio ist freigeschaltet: Sie haben jetzt ${steps(freeLeft())} und sehen den HTML-Code. Wenn Ihre Website fertig ist, klicken Sie oben auf „Veröffentlichen lassen“.`) + confirmation);
   if (project.plan === "service") openHandoff();
 }
 

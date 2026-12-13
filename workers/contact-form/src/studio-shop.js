@@ -46,6 +46,8 @@ export const SOCIAL_START = {
   monthlyDescription: "Betreuung Ihrer Social-Media-Profile, monatlich kündbar.",
 };
 export const SOCIAL_CHANNELS = ["Instagram", "Facebook", "LinkedIn", "TikTok", "Google Business"];
+/** Hosting after the first 12 months: offered before they end, 12 more months for this price; never renewed by itself. */
+export const RENEWAL_CENTS = 4990;
 
 export const orderTotal = (plan, social) => PLANS[plan].cents + (social ? SOCIAL_START.setupCents + SOCIAL_START.monthlyCents : 0);
 export const euro = (cents) => `${(cents / 100).toFixed(2).replace(".", ",")} €`;
@@ -148,7 +150,7 @@ export function encodeForm(value, prefix = "", out = []) {
   return out;
 }
 
-async function stripe(env, method, path, params) {
+export async function stripe(env, method, path, params) {
   const query = params && method === "GET" ? `?${encodeForm(params).join("&")}` : "";
   const body = params && method !== "GET" ? encodeForm(params).join("&") : undefined;
   const response = await fetch(`https://api.stripe.com/v1/${path}${query}`, {
@@ -200,7 +202,7 @@ async function taxRate(env) {
   return rate.id;
 }
 
-export async function checkoutParams(env, { project, plan, social, origin }) {
+export async function checkoutParams(env, { project, plan, social, origin, email = "" }) {
   const tax = await taxRate(env);
   const item = (cents, product, recurring) => ({
     price_data: { currency: "eur", unit_amount: cents, product_data: product, ...(recurring ? { recurring: { interval: "month" } } : {}) },
@@ -219,6 +221,8 @@ export async function checkoutParams(env, { project, plan, social, origin }) {
     mode: social ? "subscription" : "payment",
     line_items,
     client_reference_id: project,
+    // The account's address (sign-in is needed to order): Stripe shows it fixed, so the order and the panel match.
+    ...(email ? { customer_email: email } : {}),
     metadata,
     locale: "de",
     billing_address_collection: "required",
@@ -248,6 +252,73 @@ function tellOwner(env, ctx, deps, mail) {
   else return work();
 }
 
+/** An e-mail to a customer (the order confirmation); capped per day against misuse. */
+function tellCustomer(env, ctx, deps, to, mail) {
+  if (!to || !isEmail(to) || !env.CONTACT_FROM || !env.MAIL || !deps?.EmailMessage) return;
+  const work = async () => {
+    try {
+      if (!(await desk(env).allowToday("studio-customer-mail", CUSTOMER_MAILS_PER_DAY))) return;
+      const raw = plainMail({ from: env.CONTACT_FROM, fromName: "NARLI DIGITAL", to, replyTo: env.CONTACT_TO || env.CONTACT_FROM, ...mail });
+      await env.MAIL.send(new deps.EmailMessage(env.CONTACT_FROM, to, raw));
+    } catch (error) {
+      console.error("studio: customer e-mail failed:", error?.message || String(error));
+    }
+  };
+  if (ctx?.waitUntil) ctx.waitUntil(work());
+  else return work();
+}
+
+const CUSTOMER_MAILS_PER_DAY = 100;
+export const PANEL_URL = `${SITE_URL}/kundenbereich`;
+
+/** The order confirmation to the customer: what was ordered, what happens next, where the panel is. */
+export function orderMail(project) {
+  const plan = PLANS[project.plan];
+  const next = project.plan === "service"
+    ? [
+      "So geht es weiter:",
+      "1. Öffnen Sie Ihr Projekt im Website-Studio und schicken Sie uns unter „Angaben senden“ Ihre Angaben",
+      "   (Texte, Bilder, Öffnungszeiten, Angaben für Impressum und Datenschutz).",
+      "2. Wir gestalten Ihre Website auf Basis Ihres Entwurfs fertig und melden uns innerhalb von zwei Werktagen.",
+      "3. Nach Ihrer Freigabe veröffentlichen wir die Website.",
+    ]
+    : [
+      "So geht es weiter:",
+      `1. Das Website-Studio ist für Ihr Projekt freigeschaltet: Sie haben bis zu ${PAID_PROMPTS} weitere KI-Schritte und sehen den HTML-Code.`,
+      "2. Wenn Ihre Website fertig ist, klicken Sie im Studio auf „Veröffentlichen lassen“ und schicken uns Ihre Angaben.",
+      "3. Wir veröffentlichen die gewählte Version und melden uns innerhalb von zwei Werktagen.",
+    ];
+  return {
+    subject: `Ihre Bestellung bei NARLI DIGITAL: ${plan?.label || project.plan}`,
+    body: [
+      "Guten Tag,",
+      "",
+      "vielen Dank für Ihre Bestellung im Website-Studio von NARLI DIGITAL.",
+      "",
+      `Paket: ${plan?.name || project.plan}`,
+      ...(project.social ? [`Dazu: Social Media Start (danach ${euro(SOCIAL_START.monthlyCents)} im Monat, monatlich kündbar)`] : []),
+      `Bezahlt: ${euro(project.amount)} (inkl. 19 % MwSt.)`,
+      "",
+      ...next,
+      "",
+      `Ihr Kundenbereich: ${PANEL_URL}`,
+      `Melden Sie sich dort mit dieser E-Mail-Adresse (${project.email}) an. Sie sehen den Stand Ihrer Website,`,
+      "öffnen Ihr Projekt im Studio, lassen Änderungen veröffentlichen und finden Ihre Rechnungen.",
+      "",
+      "Die Rechnung schickt Ihnen unser Zahlungsdienstleister Stripe in einer eigenen E-Mail.",
+      `Das Hosting gilt 12 Monate ab der Veröffentlichung. Vor Ablauf bieten wir Ihnen eine Verlängerung um 12 Monate für ${euro(RENEWAL_CENTS)} an;`,
+      "sie verlängert sich nicht von selbst.",
+      "",
+      "Fragen? Antworten Sie einfach auf diese E-Mail.",
+      "",
+      "Viele Grüße",
+      "NARLI DIGITAL",
+      "Süleyman Serhan Narlı · Am Sportplatz 2 · 15366 Hoppegarten",
+      "info@narli-digital.de · +49 152 57848836",
+    ].join("\r\n"),
+  };
+}
+
 const adminLink = (id) => `${SITE_URL}/admin/destek/studio?p=${encodeURIComponent(id)}`;
 
 export function paidMail(project) {
@@ -273,14 +344,15 @@ export function paidMail(project) {
   };
 }
 
-export function handoffMail(project) {
+export function handoffMail(project, { republish = false } = {}) {
   const h = project.handoff || {};
   const plan = PLANS[project.plan]?.label || project.plan;
   return {
     replyTo: h.email || project.email || undefined,
-    subject: `Website-Studio: Angaben von ${h.company || h.name || project.email} (${plan})`,
+    subject: `Website-Studio: ${republish ? "Änderungen veröffentlichen" : "Angaben"} von ${h.company || h.name || project.email} (${plan})`,
     body: [
-      project.plan === "service" ? "Der Kunde möchte, dass wir die Gestaltung übernehmen." : "Der Kunde ist fertig und möchte die Website veröffentlichen lassen.",
+      republish ? "Die Website ist schon online; der Kunde möchte seine Änderungen veröffentlichen lassen (neue freigegebene Version)."
+        : project.plan === "service" ? "Der Kunde möchte, dass wir die Gestaltung übernehmen." : "Der Kunde ist fertig und möchte die Website veröffentlichen lassen.",
       "",
       `Name: ${h.name || ""}`,
       `E-Mail: ${h.email || ""}`,
@@ -320,7 +392,11 @@ export async function applySession(env, ctx, deps, session) {
     paymentIntent: typeof session.payment_intent === "string" ? session.payment_intent : "",
     subscription: typeof session.subscription === "string" ? session.subscription : "",
   });
-  if (result.first) await tellOwner(env, ctx, deps, paidMail(result.project));
+  if (typeof session.customer === "string" && session.customer) await desk(env).setStudioCustomer(id, session.customer).catch(() => {});
+  if (result.first) {
+    await tellOwner(env, ctx, deps, paidMail(result.project));
+    await tellCustomer(env, ctx, deps, result.project.email, orderMail(result.project));
+  }
   return result;
 }
 
@@ -344,6 +420,9 @@ async function webhook(request, env, ctx, deps) {
     await desk(env).markStudioRefunded(typeof object.payment_intent === "string" ? object.payment_intent : "");
   } else if (event.type === "customer.subscription.deleted" && object.metadata?.app === STRIPE_APP) {
     await desk(env).endStudioSubscription(object.id);
+  } else if (event.type === "customer.subscription.updated" && object.metadata?.app === STRIPE_APP) {
+    // Cancelled (or resumed) in the customer portal: it runs until the end of the paid month.
+    await desk(env).setStudioSubscriptionEnding(object.id, Boolean(object.cancel_at_period_end || object.cancel_at));
   }
   return json({ received: true });
 }
@@ -453,6 +532,9 @@ async function checkout(request, env, ctx, deps, url) {
   const plan = PLANS[body?.plan] ? body.plan : null;
   if (!plan) return json({ error: "plan" }, 422);
   if (body.terms !== true || body.start !== true) return json({ error: "consent" }, 422);
+  // Ordering needs an account: the order, its invoices and the customer panel belong to that address.
+  const email = await accountEmail(request, env).catch(() => null);
+  if (!email) return json({ error: "signed_out" }, 401);
   if (!(await perIpHour(request, env, "studio-checkout", 20))) return json({ error: "rate" }, 429);
   let token = readProjectCookie(request);
   if (otherProject(request, token)) return json({ error: "other_project" }, 409);
@@ -463,11 +545,12 @@ async function checkout(request, env, ctx, deps, url) {
   }
   const project = await desk(env).studioProject(token.id, token.key);
   if (isPaidStatus(project.status)) return json({ error: "paid" }, 409);
+  if (!(await desk(env).attachStudioProject(token.id, email, { key: token.key }))) return json({ error: "other_account" }, 409);
   const earlier = await settleEarlierCheckout(env, ctx, deps, project.checkout?.id);
   if (earlier) return json({ error: earlier }, 409);
   const social = body.social === true;
   try {
-    const session = await stripe(env, "POST", "checkout/sessions", await checkoutParams(env, { project: token.id, plan, social, origin: url.origin }));
+    const session = await stripe(env, "POST", "checkout/sessions", await checkoutParams(env, { project: token.id, plan, social, origin: url.origin, email }));
     await desk(env).startStudioCheckout(token.id, token.key, {
       id: session.id, plan, social, terms: true, startNow: true, at: Date.now(),
     });
@@ -545,7 +628,7 @@ async function handoff(request, env, ctx, deps) {
   if (!(await perIpHour(request, env, "studio-handoff", 10))) return json({ error: "rate" }, 429);
   const result = await desk(env).saveStudioHandoff(token.id, token.key, details);
   if (result.error) return json({ error: result.error }, result.error === "not_paid" ? 402 : 404);
-  await tellOwner(env, ctx, deps, handoffMail(result.project));
+  await tellOwner(env, ctx, deps, handoffMail(result.project, { republish: result.republish }));
   return json({ ok: true });
 }
 

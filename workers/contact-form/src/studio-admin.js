@@ -29,8 +29,8 @@ const PAGE = `<!doctype html>
 <meta name="robots" content="noindex, nofollow">
 <title>Website-Studio siparişleri · NARLI DIGITAL</title>
 <link rel="stylesheet" href="/admin/destek/app.css?v=2">
-<link rel="stylesheet" href="/admin/destek/studio.css?v=3">
-<script src="/admin/destek/studio.js?v=5" defer></script>
+<link rel="stylesheet" href="/admin/destek/studio.css?v=4">
+<script src="/admin/destek/studio.js?v=6" defer></script>
 </head>
 <body>
 <header class="top">
@@ -60,6 +60,9 @@ select{font:inherit;padding:8px 10px;border:1px solid #d4dde8;border-radius:10px
 .badge.paid{background:#ffe9c7;color:#7a4a00}.badge.submitted{background:#ffd9d9;color:#8a1f1f}
 .badge.in_progress{background:#e7eefc;color:#23408e}.badge.published{background:#e3f6f2;color:#087b6d}.badge.refunded{background:#eef3f8;color:#55657a}
 .badge.locked{background:#ffe9c7;color:#7a4a00}
+.site-form{display:grid;grid-template-columns:max-content 1fr;gap:8px 12px;align-items:center}
+.site-form input{font:inherit;padding:7px 9px;border:1px solid #d4dde8;border-radius:10px;min-width:0}
+.site-form .links{grid-column:1/-1}
 .stats{padding:12px 12px 4px;border-bottom:1px solid #e6edf3}
 .stats h2{margin:0 0 8px;font-size:14px}
 .tiles{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin:0}
@@ -188,6 +191,22 @@ const SCRIPT = `
       const a = el("a", { href: URL.createObjectURL(blob), download: "website-" + o.id + ".html" }); document.body.append(a); a.click(); a.remove();
     } }, "HTML indir");
     const facts = (pairs) => el("dl", { class: "facts" }, ...pairs.flatMap(([k, v]) => [el("dt", {}, k), el("dd", {}, v || "-")]));
+    // The site as the customer panel shows it: address, online since, hosting paid until.
+    const site = o.site || {};
+    const day = (ms) => ms ? new Date(ms).toISOString().slice(0, 10) : "";
+    const siteUrl = el("input", { type: "url", placeholder: "https://www.musterfirma.de", value: site.url || "" });
+    const sitePublished = el("input", { type: "date", value: day(site.publishedAt) });
+    const siteUntil = el("input", { type: "date", value: day(site.hostingUntil) });
+    const siteSaved = el("span", { class: "status" }, "");
+    sitePublished.addEventListener("change", () => {
+      if (sitePublished.value && !siteUntil.value) { const d = new Date(sitePublished.value); d.setUTCFullYear(d.getUTCFullYear() + 1); siteUntil.value = d.toISOString().slice(0, 10); }
+    });
+    const saveSite = async () => {
+      try {
+        await api("/api/admin/studio/" + encodeURIComponent(o.id), { method: "POST", body: JSON.stringify({ action: "site", url: siteUrl.value.trim(), publishedAt: sitePublished.value, hostingUntil: siteUntil.value }) });
+        siteSaved.textContent = "Kaydedildi. Müşteri panelinde görünür."; loadList(); loadOrder();
+      } catch (e) { siteSaved.textContent = "Kaydedilemedi: adres https:// ile başlamalı."; }
+    };
     orderEl.replaceChildren(
       el("div", { class: "thread-head" },
         el("div", {}, el("h2", {}, (h.company || h.name || o.email || o.id)), el("div", { class: "meta" }, (PLAN[o.plan] || o.plan) + " · " + euro(o.amount) + " · ödendi " + when(o.paidAt))),
@@ -196,6 +215,11 @@ const SCRIPT = `
         el("div", { class: "box" }, el("h3", {}, "Sipariş"), facts([
           ["Paket", PLAN[o.plan] || o.plan], ["Sosyal medya", o.social ? "Social Media Start (" + (o.socialStatus === "cancelled" ? "iptal edildi" : o.socialStatus === "ending" ? "iptal edildi, ay sonunda biter" : "aktif") + ")" : "yok"],
           ["Ödeyen e-posta", o.email], ["Proje", o.id], ["Stripe", (o.checkout && o.checkout.id) || "-"]])),
+        el("div", { class: "box" }, el("h3", {}, "Yayındaki site (müşteri panelinde görünür)"),
+          el("div", { class: "site-form" },
+            el("label", {}, "Adres"), siteUrl, el("label", {}, "Yayın tarihi"), sitePublished, el("label", {}, "Barındırma bitişi"), siteUntil,
+            el("div", { class: "links" }, el("button", { type: "button", onclick: saveSite }, "Kaydet"), siteSaved)),
+          el("p", { class: "hint" }, "Yayın tarihi girilince durum „Yayında“ olur ve bitiş tarihi bir yıl sonrası olarak önerilir. Yenileme (49,90 €) ödenince bitişi bir yıl ileri al.")),
         el("div", { class: "box" }, el("h3", {}, "Müşterinin bilgileri"), h.at ? facts([
           ["Ad", h.name], ["E-posta", h.email], ["Telefon", h.phone], ["Firma", h.company], ["Domain", h.domain],
           ["Kanallar", (h.channels || []).join(", ")], ["Mesaj", h.message], ["Gönderildi", when(h.at)]]) : el("p", { class: "hint" }, "Müşteri henüz bilgilerini göndermedi.")),
@@ -215,6 +239,28 @@ const SCRIPT = `
   setInterval(() => { if (!document.hidden) loadList(); }, 30000);
 })();
 `;
+
+/** The site the admin entered: an http(s) address (or none) and two dates (YYYY-MM-DD, or empty); null if invalid. */
+export function cleanSite(body) {
+  const url = typeof body?.url === "string" ? body.url.trim().slice(0, 300) : "";
+  if (url) {
+    try {
+      if (!/^https?:$/.test(new URL(url).protocol)) return null;
+    } catch {
+      return null;
+    }
+  }
+  const date = (value) => {
+    if (!value) return null;
+    if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return undefined;
+    const ms = Date.parse(`${value}T12:00:00Z`);
+    return Number.isFinite(ms) ? ms : undefined;
+  };
+  const publishedAt = date(body?.publishedAt);
+  const hostingUntil = date(body?.hostingUntil);
+  if (publishedAt === undefined || hostingUntil === undefined) return null;
+  return { url, publishedAt, hostingUntil };
+}
 
 const allowedOrigin = (request) => SITE_ORIGINS.includes(request.headers.get("Origin"));
 
@@ -259,6 +305,13 @@ export async function handleStudioAdmin(request, env) {
   try {
     body = JSON.parse((await request.text()).slice(0, 2000));
   } catch { /* invalid */ }
+  if (body?.action === "site") {
+    const site = cleanSite(body);
+    if (!site) return json({ error: "site" }, 400);
+    await desk(env).setStudioSite(id, site);
+    if (site.publishedAt && order.status !== "published" && order.status !== "refunded") await desk(env).setStudioOrderStatus(id, "published");
+    return json({ ok: true });
+  }
   if (body?.action !== "status" || !ORDER_STATUSES.includes(body.status)) return json({ error: "action" }, 400);
   await desk(env).setStudioOrderStatus(id, body.status);
   return json({ ok: true });

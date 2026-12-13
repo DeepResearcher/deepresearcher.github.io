@@ -17,8 +17,8 @@
   <link rel="stylesheet" href="/cookie-consent.css?v=20261115-1">
   <link rel="stylesheet" href="/light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="/support-chat.css?v=20261130-1">
-  <link rel="stylesheet" href="/website-studio.css?v=10">
-  <script type="module" src="/website-studio.mjs?v=12"></script>
+  <link rel="stylesheet" href="/website-studio.css?v=11">
+  <script type="module" src="/website-studio.mjs?v=13"></script>
   <script src="/contact-form.js?v=20261204-1" defer></script>
   <script src="/cookie-consent.js?v=20261115-2" defer></script>
   <script src="/support-chat.js?v=20261204-1" defer></script>
@@ -148,12 +148,13 @@
             <label><input type="checkbox" name="package-channel" value="TikTok">TikTok</label>
             <label><input type="checkbox" name="package-channel" value="Google Business">Google-Unternehmensprofil</label>
           </fieldset>
-          <p class="plan-note">Statische Website auf einer Seite mit einfachem Kontaktformular. Shop, Buchungssystem, Login-Bereich, Automatisierungen oder weitere Seiten bieten wir auf Anfrage gesondert an. Domain nicht enthalten: Ihre Wunsch-Domain richten wir auf Anfrage gegen Aufpreis ein. Alle Preise inkl. 19 % MwSt.</p>
+          <p class="plan-note">Statische Website auf einer Seite mit einfachem Kontaktformular. Shop, Buchungssystem, Login-Bereich, Automatisierungen oder weitere Seiten bieten wir auf Anfrage gesondert an. Domain nicht enthalten: Ihre Wunsch-Domain richten wir auf Anfrage gegen Aufpreis ein. Hosting ab dem zweiten Jahr: 49,90 € für weitere 12 Monate, nur wenn Sie es verlängern. Alle Preise inkl. 19 % MwSt.</p>
           <div class="plan-total"><span>Heute zu zahlen</span><strong id="plan-total">39,90 €</strong><small id="plan-then">einmalig</small></div>
           <div class="plan-consents" id="plan-consents">
             <label class="consent"><input type="checkbox" name="terms"><span>Ich akzeptiere die <a href="/agb" target="_blank">AGB</a> und habe die <a href="/widerruf" target="_blank">Widerrufsbelehrung</a> gelesen.</span></label>
             <label class="consent"><input type="checkbox" name="start"><span>Ich verlange ausdrücklich, dass NARLI DIGITAL vor Ablauf der Widerrufsfrist mit der Leistung beginnt. Mir ist bekannt, dass mein Widerrufsrecht erlischt, sobald die Leistung vollständig erbracht ist.</span></label>
           </div>
+          <p class="checkout-login" id="checkout-login" hidden>Für die Bestellung brauchen Sie ein kostenloses Konto. Nach dem Klick melden Sie sich an oder erstellen eins; Ihr Entwurf bleibt erhalten. Unter Ihrem Konto finden Sie später Ihre Website, Rechnungen und Ihr Abo im <a href="/kundenbereich">Kundenbereich</a>.</p>
           <p class="checkout-msg" id="checkout-msg" role="alert" hidden></p>
           <div class="request-bar">
             <button type="button" class="link-button" id="request">Lieber ein individuelles Angebot anfragen</button>
@@ -216,6 +217,7 @@
           <p class="account-note">Wir nutzen Ihre Adresse nur für Ihr Konto und Ihre Projekte, nicht für Werbung. Passwörter speichern wir nur verschlüsselt (als Hashwert). <a href="/datenschutz#website-studio-anmeldung" target="_blank">Datenschutz</a></p>
         </div>
         <div id="account-in" hidden>
+          <a class="account-panel" href="/kundenbereich"><strong>Kundenbereich öffnen</strong><span>Stand Ihrer Website, Änderungen veröffentlichen, Rechnungen und Abo</span></a>
           <ul class="account-projects" id="account-projects"></ul>
           <details class="account-password" id="account-password">
             <summary id="password-summary">Passwort festlegen</summary>

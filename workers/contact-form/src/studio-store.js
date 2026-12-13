@@ -224,8 +224,8 @@ export function studioOrders(sql, limit = 300) {
 }
 
 /**
- * Numbers for the admin page. A project starts with the visitor's first AI step (or a checkout); free ones
- * are deleted FREE_KEEP_DAYS after their last change, so the totals cover about that long.
+ * The dashboard counts stored projects. A project can start with an AI step, an invitation, or a checkout.
+ * A draft is counted once a version has been saved. Free projects expire after FREE_KEEP_DAYS of inactivity.
  */
 export function studioStats(sql, { free = 3, now = Date.now() } = {}) {
   const r = sql
@@ -233,11 +233,16 @@ export function studioStats(sql, { free = 3, now = Date.now() } = {}) {
       `SELECT COUNT(*) AS projects, COALESCE(SUM(prompts), 0) AS prompts,
          COALESCE(SUM(status = 'free' AND prompts >= CASE WHEN i.project_id IS NULL THEN ? ELSE ? END), 0) AS locked,
          COALESCE(SUM(status NOT IN ('free', 'refunded')), 0) AS paid,
+         COALESCE(SUM(status IN ('paid', 'submitted', 'in_progress')), 0) AS openOrders,
+         COALESCE(SUM(i.project_id IS NOT NULL), 0) AS invited,
          COALESCE(SUM(created_at >= ?), 0) AS day, COALESCE(SUM(created_at >= ?), 0) AS week,
          COALESCE(SUM(created_at >= ?), 0) AS month,
+         COALESCE(SUM(created_at >= ? AND i.project_id IS NOT NULL), 0) AS dayInvited,
+         COALESCE(SUM(CASE WHEN created_at >= ? AND json_valid(state)
+           THEN json_array_length(state, '$.versions') > 0 ELSE 0 END), 0) AS dayDrafts,
          (SELECT COUNT(*) FROM studio_owners) AS saved
        FROM projects LEFT JOIN studio_invites i ON i.project_id = projects.id`,
-      free, INVITE_PROMPTS, now - DAY, now - 7 * DAY, now - 30 * DAY,
+      free, INVITE_PROMPTS, now - DAY, now - 7 * DAY, now - 30 * DAY, now - DAY, now - DAY,
     )
     .toArray()[0];
   const u = sql
@@ -250,7 +255,9 @@ export function studioStats(sql, { free = 3, now = Date.now() } = {}) {
     .toArray()[0];
   return {
     projects: r.projects, prompts: r.prompts, locked: r.locked, paid: r.paid, saved: r.saved,
-    day: r.day, week: r.week, month: r.month, keepDays: FREE_KEEP_DAYS,
+    openOrders: r.openOrders, invited: r.invited,
+    day: r.day, week: r.week, month: r.month, dayInvited: r.dayInvited, dayDrafts: r.dayDrafts,
+    keepDays: FREE_KEEP_DAYS,
     accounts: u.accounts, accountsGoogle: u.google, accountsPassword: u.password, accountsWeek: u.week,
   };
 }

@@ -51,7 +51,7 @@ ${brand}
 export function inboxPage() {
   return page("Sohbet kutusu", `<header class="top">
 ${brand}
-<div class="top-actions"><a href="/admin/destek/studio">Website-Studio siparişleri</a><form method="post" action="/admin/destek/logout"><button type="submit" class="ghost">Çıkış</button></form></div>
+<div class="top-actions"><a href="/admin/destek/studio">Website-Studio yönetimi</a><form method="post" action="/admin/destek/logout"><button type="submit" class="ghost">Çıkış</button></form></div>
 </header>
 <main class="inbox">
 <section class="list" aria-label="Sohbetler"><p class="hint" id="list-empty">Henüz sohbet yok.</p><ul id="threads"></ul></section>

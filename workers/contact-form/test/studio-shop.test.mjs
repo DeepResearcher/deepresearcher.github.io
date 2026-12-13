@@ -7,7 +7,7 @@ import {
   FREE_PROMPTS, PAID_PROMPTS, PLANS, SOCIAL_START, cleanHandoff, cleanState, encodeForm, orderTotal, parseProjectToken, verifyStripeSignature,
 } from "../src/studio-shop.js";
 import {
-  INVITE_PROMPTS, attachStudioProject, cleanStudioProjects, createStudioProject, currentVersion, hashPassword, markStudioPaid, passwordMatches, saveStudioLogin, saveStudioState, studioAccountProjects,
+  INVITE_PROMPTS, attachStudioProject, cleanStudioProjects, createStudioInvite, createStudioProject, currentVersion, hashPassword, markStudioPaid, passwordMatches, redeemStudioInvite, saveStudioLogin, saveStudioState, studioAccountProjects,
   registerStudioUser, studioAccounts, studioProject, studioSessionEmail, studioStats, studioTrials, useStudioLink, useStudioPrompt, verifyStudioUser,
 } from "../src/studio-store.js";
 import { loginHash } from "../src/studio-session.js";
@@ -419,22 +419,37 @@ test("admin numbers: trials per period, AI steps, used-up free steps, payments; 
   make(4, 60 * day, 0);
   markStudioPaid(sql, c.id, { plan: "diy", social: "", email: "", amount: 3990, checkoutId: "cs", now: now - 20 * day });
   saveStudioState(sql, a.id, a.key, JSON.stringify({ versions: [{ html: "<p>x</p>", label: "Entwurf" }], current: 0, chat: [], brief: "Bäckerei in Potsdam" }), now - 3_600_000);
+  const inviteHash = "ab".repeat(32);
+  const inviteProject = { id: "a1b2c3-000000000005", key: "5".repeat(48) };
+  createStudioInvite(sql, { hash: inviteHash, expiresAt: now + day });
+  createStudioInvite(sql, { hash: "cd".repeat(32), expiresAt: now + day });
+  redeemStudioInvite(sql, { hash: inviteHash, token: inviteProject, now: now - 3_600_000 });
 
-  assert.deepEqual(studioStats(sql, { free: FREE_PROMPTS, now }), { projects: 4, prompts: 6, locked: 1, paid: 1, saved: 0, day: 1, week: 2, month: 3, keepDays: 90, accounts: 0, accountsGoogle: 0, accountsPassword: 0, accountsWeek: 0 });
+  assert.deepEqual(studioStats(sql, { free: FREE_PROMPTS, now }), {
+    projects: 5, prompts: 6, locked: 1, paid: 1, saved: 0, openOrders: 1, invited: 1,
+    day: 2, week: 3, month: 4, dayInvited: 1, dayDrafts: 1,
+    keepDays: 90, accounts: 0, accountsGoogle: 0, accountsPassword: 0, accountsWeek: 0,
+  });
   const trials = studioTrials(sql);
-  assert.deepEqual(trials.map((t) => t.id), ["a1b2c3-000000000001", "a1b2c3-000000000002", "a1b2c3-000000000004"]);
-  assert.equal(trials[0].brief, "Bäckerei in Potsdam");
-  assert.equal(trials[0].versions, 1);
-  assert.equal(trials[0].prompts, 3);
-  assert.deepEqual([trials[1].brief, trials[1].versions], ["", 0]);
-  assert.deepEqual(studioStats(fakeDesk().sql), { projects: 0, prompts: 0, locked: 0, paid: 0, saved: 0, day: 0, week: 0, month: 0, keepDays: 90, accounts: 0, accountsGoogle: 0, accountsPassword: 0, accountsWeek: 0 });
+  assert.deepEqual(trials.map((t) => t.id), [inviteProject.id, a.id, "a1b2c3-000000000002", "a1b2c3-000000000004"]);
+  assert.deepEqual([trials[0].invited, trials[0].prompts, trials[0].versions], [true, 0, 0]);
+  assert.equal(trials[1].brief, "Bäckerei in Potsdam");
+  assert.equal(trials[1].versions, 1);
+  assert.equal(trials[1].prompts, 3);
+  assert.deepEqual([trials[2].brief, trials[2].versions], ["", 0]);
+  assert.deepEqual(studioStats(fakeDesk().sql), {
+    projects: 0, prompts: 0, locked: 0, paid: 0, saved: 0, openOrders: 0, invited: 0,
+    day: 0, week: 0, month: 0, dayInvited: 0, dayDrafts: 0,
+    keepDays: 90, accounts: 0, accountsGoogle: 0, accountsPassword: 0, accountsWeek: 0,
+  });
 
   // the admin page's script (studio-admin.js imports cloudflare: modules, so it is read as text here) still parses
   const source = readFileSync(new URL("../src/studio-admin.js", import.meta.url), "utf8");
   const literal = source.slice(source.indexOf("const SCRIPT = `") + 16, source.indexOf("`;", source.indexOf("const SCRIPT = `")));
   const script = new Function("return `" + literal + "`;")();
   assert.doesNotThrow(() => new Function(script));
-  assert.match(script, /Ücretsiz denemeler/);
+  assert.match(script, /Davetle başlayan/);
+  assert.match(script, /Son 24 saatte başlayan projeler/);
 });
 
 test("sign-in by e-mail link: saves the projects, opens them on another device, signs out", async () => {

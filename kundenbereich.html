@@ -15,13 +15,13 @@
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="legal.css?v=20260723-1">
   <link rel="stylesheet" href="legal-form.css?v=1">
-  <link rel="stylesheet" href="kundenbereich.css?v=2">
   <link rel="stylesheet" href="cookie-consent.css?v=20261115-1">
   <link rel="stylesheet" href="light-theme.css?v=20261126-1">
+  <link rel="stylesheet" href="kundenbereich.css?v=3">
   <link rel="stylesheet" href="support-chat.css?v=20261130-1">
   <script src="cookie-consent.js?v=20261115-2" defer></script>
   <script src="support-chat.js?v=20261130-1" defer></script>
-  <script type="module" src="kundenbereich.mjs?v=1"></script>
+  <script type="module" src="kundenbereich.mjs?v=2"></script>
 </head>
 <body class="legal-page panel-page">
   <header class="site-header">
@@ -41,39 +41,50 @@
 
   <main class="legal-main">
     <div class="legal-shell">
-      <header class="legal-hero">
-        <span class="section-kicker">Kundenbereich</span>
-        <h1>Ihre Website bei NARLI DIGITAL</h1>
-        <p id="panel-intro">Hier sehen Sie den Stand Ihrer Website, lassen Änderungen veröffentlichen und finden Ihre Rechnungen.</p>
+      <header class="panel-hero">
+        <h1>Kundenbereich</h1>
+        <p>Hier finden Sie den Stand Ihrer Website, Ihre nächsten Schritte und Ihre Rechnungen.</p>
       </header>
 
-      <article class="legal-content">
-        <p class="panel-loading" id="panel-loading">Wird geladen …</p>
+      <div class="panel-content">
+        <p class="panel-loading" id="panel-loading" role="status">Kundenbereich wird geladen …</p>
 
-        <section class="panel-signin" id="panel-signin" hidden>
-          <h2>Bitte melden Sie sich an</h2>
-          <p>Melden Sie sich mit der E-Mail-Adresse an, mit der Sie bestellt haben: mit Google, mit Ihrem Passwort oder mit einem Anmelde-Link per E-Mail.</p>
-          <p><a class="legal-button" href="/website-studio?anmelden=kundenbereich">Anmelden</a></p>
+        <section class="panel-surface panel-signin" id="panel-signin" aria-labelledby="panel-signin-title" hidden>
+          <div>
+            <h2 id="panel-signin-title">Zu Ihren Bestellungen</h2>
+            <p>Melden Sie sich mit der E-Mail-Adresse an, die Sie bei Ihrer Bestellung verwendet haben.</p>
+          </div>
+          <a class="legal-button" href="/website-studio?anmelden=kundenbereich">Anmelden</a>
         </section>
+
+        <div class="panel-surface panel-error" id="panel-error" hidden>
+          <p role="alert">Der Kundenbereich ist gerade nicht erreichbar.</p>
+          <button type="button" class="legal-button panel-secondary" id="panel-retry">Erneut laden</button>
+        </div>
 
         <section id="panel-main" hidden>
           <div class="panel-account"><span id="panel-email"></span><button type="button" class="panel-link" id="panel-logout">Abmelden</button></div>
-          <div id="panel-orders"></div>
-          <div class="panel-empty" id="panel-empty" hidden>
-            <h2>Noch keine Bestellung</h2>
-            <p>Gestalten Sie Ihre Website im Website-Studio; wenn Sie sie bestellen, finden Sie sie hier.</p>
-            <p><a class="legal-button" href="/website-studio">Zum Website-Studio</a></p>
-          </div>
-          <p class="panel-drafts" id="panel-drafts" hidden></p>
           <p class="panel-msg" id="panel-msg" role="alert" hidden></p>
+          <div id="panel-orders"></div>
+          <div class="panel-surface panel-empty" id="panel-empty" hidden>
+            <h2>Noch keine Bestellung</h2>
+            <p>Im Website-Studio können Sie einen Entwurf erstellen und Ihre Website zur Veröffentlichung bestellen.</p>
+            <a class="legal-button" href="/website-studio">Zum Website-Studio</a>
+          </div>
+          <aside class="panel-drafts panel-surface" id="panel-drafts" hidden></aside>
         </section>
 
-        <section class="panel-help">
-          <h2>Gut zu wissen</h2>
-          <p>Änderungen machen Sie im Website-Studio. Wenn Sie fertig sind, klicken Sie auf „Änderungen veröffentlichen lassen“; wir veröffentlichen die neue Version und melden uns innerhalb von zwei Werktagen. Das Hosting gilt 12 Monate ab der Veröffentlichung; vor Ablauf bieten wir Ihnen eine Verlängerung um 12 Monate für 49,90 € an, sie verlängert sich nicht von selbst.</p>
-          <p>Rechnungen, Zahlungsmittel und Ihr Abo Social Media Start verwalten Sie über „Rechnungen und Abo“ bei unserem Zahlungsdienstleister Stripe. Kündigen können Sie außerdem jederzeit unter <a href="/kuendigen">Verträge hier kündigen</a>. Fragen? <a href="mailto:info@narli-digital.de">info@narli-digital.de</a></p>
-        </section>
-      </article>
+        <details class="panel-help panel-surface">
+          <summary>Hilfe zu Veröffentlichung, Hosting und Rechnungen</summary>
+          <p>Änderungen machen Sie im Website-Studio. Wählen Sie anschließend „Änderungen veröffentlichen lassen“. Wir veröffentlichen die neue Version und melden uns innerhalb von zwei Werktagen.</p>
+          <p>Das Hosting gilt 12 Monate ab der Veröffentlichung. Vor Ablauf bieten wir Ihnen eine Verlängerung um 12 Monate für 49,90 € an. Die Verlängerung erfolgt auf Bestellung.</p>
+          <p>Über „Rechnungen und Abo“ gelangen Sie zu Stripe. Dort verwalten Sie Rechnungen, Zahlungsmittel und Ihr Abo Social Media Start.</p>
+          <div class="panel-help-links">
+            <a href="/kuendigen">Verträge kündigen</a>
+            <a href="mailto:info@narli-digital.de">Support kontaktieren</a>
+          </div>
+        </details>
+      </div>
     </div>
   </main>
 

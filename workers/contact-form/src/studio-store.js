@@ -4,6 +4,8 @@
 // under an e-mail address and sign in with a link (studio-account.js): `studio_owners` maps projects to addresses,
 // `studio_logins` keeps the links and sessions as SHA-256 hashes only. `studio_users` keeps the accounts that have a
 // password (PBKDF2, salted) or Google; an address counts as verified once a link or Google proved it.
+// `studio_sites` keeps what the customer panel (/kundenbereich) shows of a published site: its address, when it went
+// online, until when the hosting is paid (we enter these on the admin page), and the Stripe customer for the invoices.
 // Plain functions on a `sql` handle (ctx.storage.sql), so the Node tests run the same code on node:sqlite.
 import { DAY, randomHex, safeEqual } from "./support-core.js";
 
@@ -30,6 +32,10 @@ export const STUDIO_TABLES = `
   );
   CREATE TABLE IF NOT EXISTS studio_approved (
     project_id TEXT PRIMARY KEY, html TEXT NOT NULL, label TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS studio_sites (
+    project_id TEXT PRIMARY KEY, url TEXT NOT NULL DEFAULT '', published_at INTEGER, hosting_until INTEGER,
+    customer TEXT NOT NULL DEFAULT ''
   );
   CREATE TABLE IF NOT EXISTS studio_logins (
     hash TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL
@@ -167,13 +173,14 @@ export function saveStudioHandoff(sql, id, key, handoff, now = Date.now()) {
   const r = row(sql, id);
   if (!r || !safeEqual(r.key, key)) return { error: "not_found" };
   if (!isPaid(r.status)) return { error: "not_paid" };
-  const status = r.status === "paid" ? "submitted" : r.status;
+  // A published site with new details: changes to publish, so it is "submitted" again until we publish them.
+  const status = r.status === "paid" || r.status === "published" ? "submitted" : r.status;
   const approved = currentVersion(parse(r.state));
   sql.exec("UPDATE projects SET handoff = ?, status = ?, updated_at = ? WHERE id = ?", JSON.stringify({ ...handoff, at: now }), status, now, id);
   if (approved) {
     sql.exec("INSERT OR REPLACE INTO studio_approved (project_id, html, label, at) VALUES (?, ?, ?, ?)", id, approved.html, approved.label, now);
   }
-  return { project: projectView(row(sql, id)), approved: Boolean(approved) };
+  return { project: projectView(row(sql, id)), approved: Boolean(approved), republish: r.status === "published" };
 }
 
 /** The version the customer handed over ({html, label, at}), or null. */
@@ -256,13 +263,92 @@ export function studioTrials(sql, limit = 50) {
 /** One project for the admin page, with its work. */
 export function studioOrder(sql, id) {
   const r = row(sql, id);
-  return r ? { ...projectView(r), state: parse(r.state), approved: studioApproved(sql, id) } : null;
+  return r ? { ...projectView(r), state: parse(r.state), approved: studioApproved(sql, id), site: studioSite(sql, id) } : null;
 }
 
 export function setStudioOrderStatus(sql, id, status, now = Date.now()) {
   if (!ORDER_STATUSES.includes(status) || !row(sql, id)) return false;
   sql.exec("UPDATE projects SET status = ?, updated_at = ? WHERE id = ?", status, now, id);
   return true;
+}
+
+// ---------- the published site and the customer panel ----------
+
+/** What we entered for a project's site ({url, publishedAt, hostingUntil, customer}), or null. */
+export function studioSite(sql, id) {
+  const r = sql.exec("SELECT url, published_at, hosting_until, customer FROM studio_sites WHERE project_id = ?", id).toArray()[0];
+  return r ? { url: r.url, publishedAt: r.published_at ?? null, hostingUntil: r.hosting_until ?? null, customer: r.customer } : null;
+}
+
+/** The admin enters the site's address, when it went online and until when the hosting is paid (null clears a date). */
+export function setStudioSite(sql, id, { url = "", publishedAt = null, hostingUntil = null }) {
+  if (!row(sql, id)) return false;
+  sql.exec(
+    `INSERT INTO studio_sites (project_id, url, published_at, hosting_until) VALUES (?, ?, ?, ?)
+     ON CONFLICT (project_id) DO UPDATE SET url = excluded.url, published_at = excluded.published_at, hosting_until = excluded.hosting_until`,
+    id, url, publishedAt, hostingUntil,
+  );
+  return studioSite(sql, id);
+}
+
+/** The Stripe customer of a paid project (for the invoices in the customer panel). */
+export function setStudioCustomer(sql, id, customer) {
+  if (!customer || !row(sql, id)) return false;
+  sql.exec(
+    "INSERT INTO studio_sites (project_id, customer) VALUES (?, ?) ON CONFLICT (project_id) DO UPDATE SET customer = excluded.customer",
+    id, customer,
+  );
+  return true;
+}
+
+/** A subscription cancelled (or resumed) in Stripe's customer portal: it ends at the end of the paid month. */
+export function setStudioSubscriptionEnding(sql, subscription, ending, now = Date.now()) {
+  if (!subscription) return null;
+  const r = sql.exec("SELECT id, social_status FROM projects WHERE subscription = ?", subscription).toArray()[0];
+  if (!r || r.social_status === "cancelled") return null;
+  sql.exec("UPDATE projects SET social_status = ?, updated_at = ? WHERE id = ?", ending ? "ending" : "active", now, r.id);
+  return r.id;
+}
+
+/** A short name for an order: the company, else the first part of the description, cut at a word. */
+export function panelTitle(text) {
+  const all = String(text).replace(/\s+/g, " ").trim();
+  const first = all.split(/[:.!?](?:\s|$)/)[0].trim();
+  if (first.length >= 3 && first.length <= 70) return first;
+  return all.length <= 70 ? all : `${all.slice(0, 70).replace(/\s+\S*$/, "")} …`;
+}
+
+/**
+ * The customer panel of an address: its paid projects (as studioAccountProjects finds them) with the order, the
+ * handed-over version, the site, and whether the studio holds changes made after the handover.
+ */
+export function studioPanel(sql, email) {
+  const ids = studioAccountProjects(sql, email, 50).filter((p) => isPaid(p.status) || p.status === "refunded").map((p) => p.id);
+  const orders = ids.map((id) => {
+    const r = row(sql, id);
+    const state = parse(r.state);
+    const handoff = parse(r.handoff);
+    const approved = studioApproved(sql, id);
+    const latest = currentVersion(state);
+    const site = studioSite(sql, id);
+    return {
+      id, status: r.status, plan: r.plan, social: r.social, socialStatus: r.social_status, amount: r.amount, paidAt: r.paid_at,
+      title: panelTitle(handoff.company || /^Unternehmen:\s*(.+)$/m.exec(String(state.brief || ""))?.[1] || state.brief || ""),
+      handoffAt: handoff.at || null,
+      approved: approved ? { at: approved.at, label: approved.label } : null,
+      changed: Boolean(approved && latest && latest.html !== approved.html),
+      site: site ? { url: site.url, publishedAt: site.publishedAt, hostingUntil: site.hostingUntil } : null,
+      billing: Boolean(site?.customer || parse(r.checkout).id),
+    };
+  });
+  const drafts = studioAccountProjects(sql, email, 50).filter((p) => p.status === "free").length;
+  return { orders: orders.sort((a, b) => (b.paidAt || 0) - (a.paidAt || 0)), drafts };
+}
+
+/** The Stripe Checkout session of a paid project (to find its Stripe customer later). */
+export function studioCheckoutId(sql, id) {
+  const r = row(sql, id);
+  return r ? String(parse(r.checkout).id || "") : "";
 }
 
 export function studioSetting(sql, name) {
@@ -281,6 +367,7 @@ export function cleanStudioProjects(sql, now = Date.now()) {
   sql.exec("DELETE FROM projects WHERE status = 'free' AND updated_at < ?", cutoff);
   sql.exec("DELETE FROM studio_owners WHERE project_id NOT IN (SELECT id FROM projects)");
   sql.exec("DELETE FROM studio_approved WHERE project_id NOT IN (SELECT id FROM projects)");
+  sql.exec("DELETE FROM studio_sites WHERE project_id NOT IN (SELECT id FROM projects)");
   sql.exec("DELETE FROM studio_logins WHERE expires_at < ?", now);
   return old;
 }

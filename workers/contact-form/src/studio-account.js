@@ -11,6 +11,8 @@
 //   GET  /api/website-studio/account         {account: {email, projects, hasPassword, google} | null, methods: {google}}
 //   POST /api/website-studio/account/open    {id} -> opens one of the address's projects on this device
 //   POST /api/website-studio/logout          ends the session and forgets the project in this browser
+//   GET  /api/website-studio/panel           the customer panel (/kundenbereich): the address's orders and sites
+//   POST /api/website-studio/panel/billing   {id} -> {url} of Stripe's customer portal (invoices, subscription)
 // Signing in saves the project of this browser (and, for a link, of the browser that asked for it) under the address
 // and opens the project changed last. A link or Google proves the address; only then are paid projects ordered with
 // it at Stripe shown, and an unproven account someone made with that address and a password loses that password.
@@ -19,7 +21,8 @@ import { desk } from "./desk.js";
 import { isEmail } from "./message.js";
 import { accountCookie, accountEmail, loginHash, readAccountCookie, SESSION_DAYS } from "./studio-session.js";
 import {
-  clearProjectCookie, clientView, isPaidStatus, offer, perIpHour, projectCookie, readBody, readProjectCookie,
+  PANEL_URL, PLANS, RENEWAL_CENTS, clearProjectCookie, clientView, isPaidStatus, offer, perIpHour, projectCookie, readBody,
+  readProjectCookie, stripe,
 } from "./studio-shop.js";
 import { MIN_PASSWORD } from "./studio-store.js";
 import { DAY, isToken, newToken, plainMail, sha256Hex } from "./support-core.js";
@@ -38,7 +41,7 @@ const ROUTES = [
   "/api/website-studio/login", "/api/website-studio/login/confirm", "/api/website-studio/account",
   "/api/website-studio/account/open", "/api/website-studio/logout", "/api/website-studio/register",
   "/api/website-studio/password-login", "/api/website-studio/password", "/api/website-studio/google",
-  "/api/website-studio/google/callback",
+  "/api/website-studio/google/callback", "/api/website-studio/panel", "/api/website-studio/panel/billing",
 ];
 
 function json(body, status = 200, cookies = []) {
@@ -272,6 +275,74 @@ async function account(request, env) {
   return json({ account: accountView(email, projects, projects.some((p) => p.id === current?.id) ? current.id : null, user), methods: methods(env) });
 }
 
+// ---------- the customer panel (/kundenbereich) ----------
+
+async function panel(request, env) {
+  const email = await accountEmail(request, env);
+  if (!email) return json({ account: null });
+  const { orders, drafts } = await desk(env).studioPanel(email);
+  return json({
+    account: { email },
+    orders: orders.map((o) => ({ ...o, planName: PLANS[o.plan]?.label || o.plan })),
+    drafts,
+    renewalCents: RENEWAL_CENTS,
+  });
+}
+
+const PORTAL_SETTING = "stripe_portal_configuration";
+
+/**
+ * Our own configuration of Stripe's customer portal (the Stripe account is shared with another app): invoices,
+ * payment method, cancelling the Social Media subscription at the end of the paid month. Made once, then kept.
+ */
+async function portalConfiguration(env) {
+  const saved = await desk(env).studioSetting(PORTAL_SETTING);
+  if (saved) return saved;
+  const created = await stripe(env, "POST", "billing_portal/configurations", {
+    business_profile: { headline: "NARLI DIGITAL Website-Studio", privacy_policy_url: "https://www.narli-digital.de/datenschutz", terms_of_service_url: "https://www.narli-digital.de/agb" },
+    default_return_url: PANEL_URL,
+    features: {
+      invoice_history: { enabled: "true" },
+      payment_method_update: { enabled: "true" },
+      customer_update: { enabled: "true", allowed_updates: ["address", "tax_id"] },
+      subscription_cancel: { enabled: "true", mode: "at_period_end", proration_behavior: "none" },
+      subscription_update: { enabled: "false" },
+    },
+    metadata: { app: "narli-studio" },
+  });
+  await desk(env).setStudioSetting(PORTAL_SETTING, created.id);
+  return created.id;
+}
+
+async function billing(request, env) {
+  const email = await accountEmail(request, env);
+  if (!email) return json({ error: "signed_out" }, 401);
+  if (!env.STRIPE_SECRET_KEY) return json({ error: "unavailable" }, 503);
+  const body = await readBody(request, 2000);
+  const { orders } = await desk(env).studioPanel(email);
+  const order = orders.find((o) => o.id === body?.id);
+  if (!order) return json({ error: "not_found" }, 404);
+  if (!(await perIpHour(request, env, "studio-billing", 20))) return json({ error: "rate" }, 429);
+  try {
+    let customer = (await desk(env).studioSite(order.id))?.customer || "";
+    if (!customer) {
+      // Orders from before we kept the customer: Stripe knows it from the Checkout session.
+      const checkoutId = await desk(env).studioCheckoutId(order.id);
+      const session = checkoutId ? await stripe(env, "GET", `checkout/sessions/${encodeURIComponent(checkoutId)}`) : null;
+      customer = typeof session?.customer === "string" ? session.customer : "";
+      if (customer) await desk(env).setStudioCustomer(order.id, customer);
+    }
+    if (!customer) return json({ error: "no_customer" }, 404);
+    const portal = await stripe(env, "POST", "billing_portal/sessions", {
+      customer, return_url: PANEL_URL, configuration: await portalConfiguration(env), locale: "de",
+    });
+    return json({ url: portal.url });
+  } catch (error) {
+    console.error("studio: opening the customer portal failed:", error?.message || String(error));
+    return json({ error: "stripe" }, 502);
+  }
+}
+
 async function openProject(request, env, url) {
   const email = await accountEmail(request, env);
   if (!email) return json({ error: "signed_out" }, 401);
@@ -297,6 +368,7 @@ export async function handleStudioAccount(request, env, deps, allowedOrigins) {
   if (!env.SUPPORT) return json({ error: "unavailable" }, 503);
   if (request.method === "GET") {
     if (path === "/api/website-studio/account") return account(request, env);
+    if (path === "/api/website-studio/panel") return panel(request, env);
     if (path === "/api/website-studio/google") return googleStart(request, env, url);
     if (path === "/api/website-studio/google/callback") return googleCallback(request, env, url);
     return json({ error: "method" }, 405);
@@ -309,6 +381,7 @@ export async function handleStudioAccount(request, env, deps, allowedOrigins) {
   if (path === "/api/website-studio/password-login") return passwordLogin(request, env, url);
   if (path === "/api/website-studio/password") return changePassword(request, env);
   if (path === "/api/website-studio/account/open") return openProject(request, env, url);
+  if (path === "/api/website-studio/panel/billing") return billing(request, env);
   if (path === "/api/website-studio/logout") return logout(request, env, url);
   return json({ error: "method" }, 405);
 }

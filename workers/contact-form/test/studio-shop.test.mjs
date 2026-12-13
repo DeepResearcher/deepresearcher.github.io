@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { handleStudio } from "../src/studio.js";
 import {
@@ -10,6 +10,7 @@ import {
   attachStudioProject, cleanStudioProjects, createStudioProject, currentVersion, hashPassword, markStudioPaid, passwordMatches, saveStudioLogin, saveStudioState, studioAccountProjects,
   registerStudioUser, studioAccounts, studioProject, studioSessionEmail, studioStats, studioTrials, useStudioLink, useStudioPrompt, verifyStudioUser,
 } from "../src/studio-store.js";
+import { loginHash } from "../src/studio-session.js";
 import { fakeDesk } from "./fake-desk.mjs";
 
 const origin = "https://www.narli-digital.de";
@@ -51,6 +52,13 @@ const request = (path, { method = "POST", body, cookie, from = origin, headers =
   },
   body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
 });
+
+/** A signed-in session for `email` (ordering needs one): the account cookie to add to a request's cookies. */
+async function signInAs(desk, email = "kunde@example.com") {
+  const token = randomBytes(24).toString("hex");
+  saveStudioLogin(desk.sql, { hash: await loginHash(token), kind: "session", email, expiresAt: Date.now() + 60_000 });
+  return `nd_studio_konto=${token}`;
+}
 
 const cookieOf = (response) => (response.headers.get("Set-Cookie") || "").split(";")[0];
 const create = { mode: "create", brief: "Bäckerei Morgenkruste in Potsdam mit Sauerteigbrot." };
@@ -140,7 +148,7 @@ test("keeps the work on the server, cleaned, and gives it back", async () => {
 });
 
 test("checkout needs both consents and makes a Stripe session with the price list, VAT and the project", async (t) => {
-  const { call } = setup();
+  const { call, desk } = setup();
   const sent = [];
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
     sent.push({ url: String(url), method: init.method, body: init.body ? decodeURIComponent(init.body) : "" });
@@ -148,18 +156,23 @@ test("checkout needs both consents and makes a Stripe session with the price lis
     if (String(url).endsWith("/tax_rates")) return Response.json({ id: "txr_19" });
     return Response.json({ id: "cs_test_session1234", url: "https://checkout.stripe.com/c/pay/cs_test_session1234" });
   });
-  const cookie = cookieOf(await call(request("/api/website-studio", { body: create })));
-  const noConsent = await call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true }, cookie }));
+  const project = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const noConsent = await call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true }, cookie: project }));
   assert.equal(noConsent.status, 422);
+  const signedOut = await call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true, start: true }, cookie: project }));
+  assert.equal(signedOut.status, 401, "ordering needs an account");
+  assert.deepEqual(await signedOut.json(), { error: "signed_out" });
+  assert.equal(sent.length, 0);
 
+  const cookie = `${project}; ${await signInAs(desk)}`;
   const ok = await call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true, start: true }, cookie }));
   assert.deepEqual(await ok.json(), { url: "https://checkout.stripe.com/c/pay/cs_test_session1234" });
   const created = sent.find((s) => s.url.endsWith("/checkout/sessions")).body;
-  const projectId = parseProjectToken(cookie.split("=")[1]).id;
+  const projectId = parseProjectToken(project.split("=")[1]).id;
   for (const part of [
     "mode=payment", "line_items[0][price_data][unit_amount]=3990", "line_items[0][price_data][currency]=eur",
     "line_items[0][tax_rates][0]=txr_19", `client_reference_id=${projectId}`, "metadata[app]=narli-studio", "metadata[plan]=diy",
-    "invoice_creation[enabled]=true", "success_url=https://www.narli-digital.de/website-studio?checkout=success&session_id={CHECKOUT_SESSION_ID}",
+    "invoice_creation[enabled]=true", "customer_email=kunde@example.com", "success_url=https://www.narli-digital.de/website-studio?checkout=success&session_id={CHECKOUT_SESSION_ID}",
   ]) assert.ok(created.includes(part), part);
   assert.ok(sent.some((s) => s.url.endsWith("/tax_rates") && s.body.includes("percentage=19") && s.body.includes("inclusive=true")));
 
@@ -171,6 +184,13 @@ test("checkout needs both consents and makes a Stripe session with the price lis
     "line_items[1][price_data][recurring][interval]=month", "line_items[2][price_data][unit_amount]=2000", "subscription_data[metadata][social]=start",
   ]) assert.ok(withSocial.includes(part), part);
   assert.equal(sent.some((s) => s.url.includes("/tax_rates")), false, "the tax rate is kept after the first time");
+  assert.deepEqual(studioAccountProjects(desk.sql, "kunde@example.com").map((p) => p.id), [projectId], "the order is saved under the account");
+
+  // A project saved under another address is not ordered with this one.
+  const other = `${project}; ${await signInAs(desk, "jemand@example.com")}`;
+  const refused = await call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true, start: true }, cookie: other }));
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await refused.json(), { error: "other_account" });
 });
 
 test("webhook: only signed events of our app with the right amount; marks paid once and tells the owner", async () => {
@@ -195,9 +215,14 @@ test("webhook: only signed events of our app with the right amount; marks paid o
   assert.equal(paid.email, "kunde@example.com");
   assert.equal(paid.left, FREE_PROMPTS + PAID_PROMPTS - 1);
   assert.match(paid.link, new RegExp(`/website-studio\\?projekt=${id}\\.[0-9a-f]{48}$`));
-  assert.equal(mails.length, 1, "one e-mail for one order");
-  const raw = Buffer.from(mails[0].raw.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString();
+  assert.equal(mails.length, 2, "one e-mail to us and one to the customer for one order");
+  const text = (mail) => Buffer.from(mail.raw.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString();
+  const raw = text(mails.find((m) => m.to === "owner@example.com"));
   assert.match(raw, /Paket: Selbst gestalten/);
+  const confirmation = mails.find((m) => m.to === "kunde@example.com");
+  assert.ok(confirmation, "the customer gets an order confirmation");
+  const body = text(confirmation);
+  for (const part of ["Paket: Website-Studio: Selbst gestalten", "Bezahlt: 39,90 €", "https://www.narli-digital.de/kundenbereich", "49,90 €", "Veröffentlichen lassen"]) assert.ok(body.includes(part), part);
   assert.match(raw, /39,90 €/);
 
   // Paid: more prompts than the free ones.
@@ -578,7 +603,7 @@ test("admin stats count the accounts and list the latest", async () => {
 });
 
 test("two tabs, one cookie: a tab may not save, prompt, pay or hand off into a project opened in another tab", async () => {
-  const { call } = setup();
+  const { call, desk } = setup();
   const first = await call(request("/api/website-studio", { body: create }));
   const cookieA = cookieOf(first);
   const a = parseProjectToken(cookieA.split("=")[1]);
@@ -591,7 +616,7 @@ test("two tabs, one cookie: a tab may not save, prompt, pay or hand off into a p
 
   // The cookie now names B, but the tab still shows A.
   const state = { versions: [{ html: "<h1>Projekt A</h1>", label: "A" }], current: 0, chat: [], brief: "A" };
-  const stale = { cookie: cookieB, headers: { "X-Studio-Project": a.id } };
+  const stale = { cookie: `${cookieB}; ${await signInAs(desk)}`, headers: { "X-Studio-Project": a.id } };
   const put = await call(request("/api/website-studio/project", { method: "PUT", body: { state }, ...stale }));
   assert.equal(put.status, 409);
   assert.deepEqual(await put.json(), { error: "other_project" });
@@ -646,7 +671,8 @@ test("a new checkout closes the earlier open payment page; a completed one is bo
     count += 1;
     return Response.json({ id: count === 1 ? "cs_test_first" : `cs_test_next${count}`, url: "https://checkout.stripe.com/c/pay/x" });
   });
-  const pay = () => call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true, start: true }, cookie }));
+  const account = await signInAs(desk);
+  const pay = () => call(request("/api/website-studio/checkout", { body: { plan: "diy", terms: true, start: true }, cookie: `${cookie}; ${account}` }));
 
   assert.equal((await pay()).status, 200);
   assert.equal(sent.some((s) => s.includes("expire")), false, "nothing to close the first time");

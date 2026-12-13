@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <!-- Fallback for hosts that ignore _headers (e.g. a GitHub Pages mirror); meta CSP can't cover frame-ancestors/report-*. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'self'; form-action 'self'; object-src 'none'; script-src 'self' https://static.cloudflareinsights.com https://www.googletagmanager.com https://www.googleadservices.com https://www.google.com; style-src 'self'; img-src 'self' data: https://www.googletagmanager.com https://*.google-analytics.com https://*.g.doubleclick.net https://*.google.com https://*.google.de https://www.googleadservices.com https://pagead2.googlesyndication.com; font-src 'self'; connect-src 'self' https://cloudflareinsights.com https://www.googletagmanager.com https://*.google-analytics.com https://*.analytics.google.com https://analytics.google.com https://*.g.doubleclick.net https://ad.doubleclick.net https://*.google.com https://*.google.de https://www.googleadservices.com https://pagead2.googlesyndication.com; frame-src 'self' https://www.googletagmanager.com; upgrade-insecure-requests">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Ihr Kundenbereich bei NARLI DIGITAL: Stand Ihrer Website, Änderungen veröffentlichen lassen, Rechnungen und Abo.">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="canonical" href="https://www.narli-digital.de/kundenbereich">
+  <title>Kundenbereich: NARLI DIGITAL</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="legal.css?v=20260723-1">
+  <link rel="stylesheet" href="legal-form.css?v=1">
+  <link rel="stylesheet" href="kundenbereich.css?v=2">
+  <link rel="stylesheet" href="cookie-consent.css?v=20261115-1">
+  <link rel="stylesheet" href="light-theme.css?v=20261126-1">
+  <link rel="stylesheet" href="support-chat.css?v=20261130-1">
+  <script src="cookie-consent.js?v=20261115-2" defer></script>
+  <script src="support-chat.js?v=20261130-1" defer></script>
+  <script type="module" src="kundenbereich.mjs?v=1"></script>
+</head>
+<body class="legal-page panel-page">
+  <header class="site-header">
+    <div class="container header-inner">
+      <a class="brand" href="/" aria-label="NARLI DIGITAL Startseite">
+        <span class="brand-mark" aria-hidden="true"><img src="assets/brand-mark.svg" alt=""></span>
+        <span class="brand-text"><strong>NARLI</strong><span>DIGITAL</span></span>
+      </a>
+      <nav class="primary-nav" aria-label="Hauptnavigation">
+        <a href="/">Startseite</a>
+        <a href="/digital-outputs">Digital Outputs</a>
+        <a href="/#collaborate">Kontakt</a>
+      </nav>
+      <div></div>
+    </div>
+  </header>
+
+  <main class="legal-main">
+    <div class="legal-shell">
+      <header class="legal-hero">
+        <span class="section-kicker">Kundenbereich</span>
+        <h1>Ihre Website bei NARLI DIGITAL</h1>
+        <p id="panel-intro">Hier sehen Sie den Stand Ihrer Website, lassen Änderungen veröffentlichen und finden Ihre Rechnungen.</p>
+      </header>
+
+      <article class="legal-content">
+        <p class="panel-loading" id="panel-loading">Wird geladen …</p>
+
+        <section class="panel-signin" id="panel-signin" hidden>
+          <h2>Bitte melden Sie sich an</h2>
+          <p>Melden Sie sich mit der E-Mail-Adresse an, mit der Sie bestellt haben: mit Google, mit Ihrem Passwort oder mit einem Anmelde-Link per E-Mail.</p>
+          <p><a class="legal-button" href="/website-studio?anmelden=kundenbereich">Anmelden</a></p>
+        </section>
+
+        <section id="panel-main" hidden>
+          <div class="panel-account"><span id="panel-email"></span><button type="button" class="panel-link" id="panel-logout">Abmelden</button></div>
+          <div id="panel-orders"></div>
+          <div class="panel-empty" id="panel-empty" hidden>
+            <h2>Noch keine Bestellung</h2>
+            <p>Gestalten Sie Ihre Website im Website-Studio; wenn Sie sie bestellen, finden Sie sie hier.</p>
+            <p><a class="legal-button" href="/website-studio">Zum Website-Studio</a></p>
+          </div>
+          <p class="panel-drafts" id="panel-drafts" hidden></p>
+          <p class="panel-msg" id="panel-msg" role="alert" hidden></p>
+        </section>
+
+        <section class="panel-help">
+          <h2>Gut zu wissen</h2>
+          <p>Änderungen machen Sie im Website-Studio. Wenn Sie fertig sind, klicken Sie auf „Änderungen veröffentlichen lassen“; wir veröffentlichen die neue Version und melden uns innerhalb von zwei Werktagen. Das Hosting gilt 12 Monate ab der Veröffentlichung; vor Ablauf bieten wir Ihnen eine Verlängerung um 12 Monate für 49,90 € an, sie verlängert sich nicht von selbst.</p>
+          <p>Rechnungen, Zahlungsmittel und Ihr Abo Social Media Start verwalten Sie über „Rechnungen und Abo“ bei unserem Zahlungsdienstleister Stripe. Kündigen können Sie außerdem jederzeit unter <a href="/kuendigen">Verträge hier kündigen</a>. Fragen? <a href="mailto:info@narli-digital.de">info@narli-digital.de</a></p>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-grid">
+      <div><a class="brand footer-brand" href="/"><span class="brand-mark" aria-hidden="true"><img src="assets/brand-mark.svg" alt=""></span><span class="brand-text"><strong>NARLI</strong><span>DIGITAL</span></span></a><p>Digital Outputs for European Projects</p></div>
+      <div class="footer-links"><a href="/">Startseite</a><a href="/digital-outputs">Digital Outputs</a><a href="/impressum">Impressum</a><a href="/datenschutz">Datenschutz</a></div>
+      <div class="footer-meta"><span>Berlin / Brandenburg · Europe</span><span><a href="mailto:info@narli-digital.de">info@narli-digital.de</a></span><span>© 2026 NARLI DIGITAL</span><span><button type="button" class="cookie-settings-link" data-cookie-settings>Cookie-Einstellungen</button></span></div>
+    </div>
+  </footer>
+</body>
+</html>

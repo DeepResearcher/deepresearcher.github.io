@@ -44,6 +44,33 @@ export const STUDIO_TABLES = `
   CREATE TABLE IF NOT EXISTS studio_invites (
     hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, project_id TEXT UNIQUE
   );
+  -- Temporary provisioning for a batch of twelve invitations and one verification invite.
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT '48339ae8750d61c283154b09f2ef518717e86dab60cbb420e9ad2a592b5895a4', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT 'a063b962d98cecbba5bbb17346e683bd08c324eb76e0ac9722ee255dba921dc1', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT '036b00a0778cffc6be99ca14eed5f4d35ef74fbae70242875713ce2c8b750268', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT '8ccb55bcfdfacd88e1955d2c7c3b8fd6675872c17a08f17d54cd79feb5f91dd7', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT 'b53be6a9ab830833370f2df581d680c26b8eaf0a7cae90ffc77f5b298eeb2e43', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT '9b624d7c36d564f16e8f51e6b8c0ad57c534fd8f53869fe409ad7e3e9e8014db', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT '68a4612b781a1a68faba3e16b35b00f1e299a54268da09af0c433fe6850674fc', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT 'ba2f0f6c37cb39396feef29cef29c412333c28f125c476455ff2821dd882098f', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT '3ca2f298140a4fb58ebe0a62704c92c024e8a7fae4f46de7879b9d1aaa9dde51', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT 'd7a94e2db7bb920ac4f13ac7a88a9ad5fafe2637ea747cd0fefbc6b132d5bb29', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT 'c484066073d2df0a9ee5bd716e33fba5fb9b95252cb8cbfeea00dce2d9683461', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT '5461c77141fa4a2d0bff8c439dec9716e23a0bc3bf62151fdedcc0b8e43f05f5', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT '91c82047578bff847571a31c013e4b42e706f7a4ed801ae5e50712ef9f26e9a6', 1799752434707 WHERE unixepoch() * 1000 < 1799752434707;
 `;
 
 const parse = (text) => {

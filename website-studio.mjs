@@ -1141,7 +1141,8 @@ function showInvite(code, website) {
       try { sessionStorage.removeItem(STORE); } catch { /* storage unavailable */ }
       const target = new URL(location.pathname, location.origin);
       if (website) target.searchParams.set("website", website);
-      location.replace(target.href);
+      history.replaceState(null, "", target.href);
+      location.reload();
     } catch {
       message.textContent = "Die Einladung konnte gerade nicht aktiviert werden. Bitte versuchen Sie es erneut.";
       button.disabled = false;

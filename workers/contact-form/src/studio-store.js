@@ -44,15 +44,6 @@ export const STUDIO_TABLES = `
   CREATE TABLE IF NOT EXISTS studio_invites (
     hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, project_id TEXT UNIQUE
   );
-  -- Temporary provisioning for a batch of three invitations and one verification invite.
-  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
-    SELECT 'eed0f06cd0bbaf00ca3a82abe2759f2c754141933ec6203fa841f57f83653d97', 1799750884464 WHERE unixepoch() * 1000 < 1799750884464;
-  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
-    SELECT 'e24188ea55efae363a3bffccbda447f9a982905dc57ce4c9d93fd43d00902412', 1799750884464 WHERE unixepoch() * 1000 < 1799750884464;
-  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
-    SELECT 'a1446523576a9b48a7fa330e330ab88b686a61b308fcce6042f144f6145f7e91', 1799750884464 WHERE unixepoch() * 1000 < 1799750884464;
-  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
-    SELECT '7ee795c000b99ca417b8e467c3da80e5cc2ae16f0f47a723cbf46aac8b352dfa', 1799750884464 WHERE unixepoch() * 1000 < 1799750884464;
 `;
 
 const parse = (text) => {

@@ -169,6 +169,13 @@ export class SupportDesk extends DurableObject {
     await this.#ensureAlarm();
     return project;
   }
+  async createStudioInvite(args) {
+    studio.createStudioInvite(this.sql, args);
+    await this.#ensureAlarm();
+  }
+  redeemStudioInvite(args) {
+    return this.ctx.storage.transactionSync(() => studio.redeemStudioInvite(this.sql, args));
+  }
   studioProject(id, key) { return studio.studioProject(this.sql, id, key); }
   useStudioPrompt(id, key, limits) { return studio.useStudioPrompt(this.sql, id, key, limits); }
   refundStudioPrompt(id) { return studio.refundStudioPrompt(this.sql, id); }

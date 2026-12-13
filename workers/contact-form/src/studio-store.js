@@ -11,6 +11,7 @@ import { DAY, randomHex, safeEqual } from "./support-core.js";
 
 /** Free projects are deleted this long after their last change; paid ones stay. */
 export const FREE_KEEP_DAYS = 90;
+export const INVITE_PROMPTS = 10;
 export const ORDER_STATUSES = ["paid", "submitted", "in_progress", "published", "refunded"];
 
 export const STUDIO_TABLES = `
@@ -40,6 +41,12 @@ export const STUDIO_TABLES = `
   CREATE TABLE IF NOT EXISTS studio_logins (
     hash TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS studio_invites (
+    hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, project_id TEXT UNIQUE
+  );
+  -- Temporary one-use production acceptance coupon; only the tester holds the code.
+  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
+    SELECT 'e0dca278a9155e431e4b188fbbc5ba1f4ac23a4e543a20aaeb826bb970263620', 1797171607383 WHERE unixepoch() * 1000 < 1797171607383;
 `;
 
 const parse = (text) => {
@@ -51,7 +58,10 @@ const parse = (text) => {
 };
 
 function row(sql, id) {
-  return sql.exec("SELECT * FROM projects WHERE id = ?", id).toArray()[0] || null;
+  return sql.exec(
+    `SELECT p.*, i.project_id IS NOT NULL AS invited
+     FROM projects p LEFT JOIN studio_invites i ON i.project_id = p.id WHERE p.id = ?`, id,
+  ).toArray()[0] || null;
 }
 
 /** What the visitor's browser and the admin page see of a project (never the key). */
@@ -60,7 +70,7 @@ export function projectView(r) {
   return {
     id: r.id, status: r.status, prompts: r.prompts, plan: r.plan, social: r.social, socialStatus: r.social_status,
     email: r.email, amount: r.amount, paidAt: r.paid_at, createdAt: r.created_at, updatedAt: r.updated_at,
-    checkout: parse(r.checkout), handoff: parse(r.handoff),
+    checkout: parse(r.checkout), handoff: parse(r.handoff), invited: Boolean(r.invited),
   };
 }
 
@@ -69,6 +79,25 @@ const isPaid = (status) => status !== "free" && status !== "refunded";
 export function createStudioProject(sql, { id, key, now = Date.now() }) {
   sql.exec("INSERT INTO projects (id, key, created_at, updated_at) VALUES (?, ?, ?, ?)", id, key, now, now);
   return projectView(row(sql, id));
+}
+
+export function createStudioInvite(sql, { hash, expiresAt }) {
+  sql.exec("INSERT INTO studio_invites (hash, expires_at) VALUES (?, ?)", hash, expiresAt);
+}
+
+/** Call inside the Durable Object's synchronous storage transaction. */
+export function redeemStudioInvite(sql, { hash, token, current, now = Date.now() }) {
+  const invite = sql.exec("SELECT project_id, expires_at FROM studio_invites WHERE hash = ?", hash).toArray()[0];
+  if (!invite) return null;
+  if (invite.project_id) {
+    if (invite.project_id !== current?.id) return null;
+    const project = studioProject(sql, current.id, current.key);
+    return project ? { token: current, project } : null;
+  }
+  if (invite.expires_at <= now) return null;
+  sql.exec("UPDATE studio_invites SET project_id = ? WHERE hash = ?", token.id, hash);
+  const project = createStudioProject(sql, { ...token, now });
+  return { token, project };
 }
 
 /** The project for its visitor, or null when the id or key is wrong. */
@@ -84,7 +113,8 @@ export function studioProject(sql, id, key) {
 export function useStudioPrompt(sql, id, key, { free, paid, now = Date.now() }) {
   const r = row(sql, id);
   if (!r || !safeEqual(r.key, key)) return { error: "not_found" };
-  const limit = isPaid(r.status) ? free + paid : free;
+  const freeLimit = r.invited ? Math.max(free, INVITE_PROMPTS) : free;
+  const limit = isPaid(r.status) ? freeLimit + paid : freeLimit;
   if (r.prompts >= limit) return { error: isPaid(r.status) ? "paid_limit" : "locked", project: projectView(r) };
   sql.exec("UPDATE projects SET prompts = prompts + 1, updated_at = ? WHERE id = ?", now, id);
   const project = projectView(row(sql, id));
@@ -204,13 +234,13 @@ export function studioStats(sql, { free = 3, now = Date.now() } = {}) {
   const r = sql
     .exec(
       `SELECT COUNT(*) AS projects, COALESCE(SUM(prompts), 0) AS prompts,
-         COALESCE(SUM(status = 'free' AND prompts >= ?), 0) AS locked,
+         COALESCE(SUM(status = 'free' AND prompts >= CASE WHEN i.project_id IS NULL THEN ? ELSE ? END), 0) AS locked,
          COALESCE(SUM(status NOT IN ('free', 'refunded')), 0) AS paid,
          COALESCE(SUM(created_at >= ?), 0) AS day, COALESCE(SUM(created_at >= ?), 0) AS week,
          COALESCE(SUM(created_at >= ?), 0) AS month,
          (SELECT COUNT(*) FROM studio_owners) AS saved
-       FROM projects`,
-      free, now - DAY, now - 7 * DAY, now - 30 * DAY,
+       FROM projects LEFT JOIN studio_invites i ON i.project_id = projects.id`,
+      free, INVITE_PROMPTS, now - DAY, now - 7 * DAY, now - 30 * DAY,
     )
     .toArray()[0];
   const u = sql
@@ -248,14 +278,15 @@ export function studioTrials(sql, limit = 50) {
   return sql
     .exec(
       `SELECT p.id, p.created_at, p.updated_at, p.prompts, json_extract(p.state, '$.brief') AS brief,
-         json_array_length(p.state, '$.versions') AS versions, o.email AS owner
+         json_array_length(p.state, '$.versions') AS versions, o.email AS owner, i.project_id IS NOT NULL AS invited
        FROM projects p LEFT JOIN studio_owners o ON o.project_id = p.id
+       LEFT JOIN studio_invites i ON i.project_id = p.id
        WHERE p.status = 'free' ORDER BY p.created_at DESC LIMIT ?`,
       limit,
     )
     .toArray()
     .map((r) => ({
-      id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, prompts: r.prompts,
+      id: r.id, createdAt: r.created_at, updatedAt: r.updated_at, prompts: r.prompts, invited: Boolean(r.invited),
       brief: typeof r.brief === "string" ? r.brief.slice(0, 300) : "", versions: r.versions || 0, owner: r.owner || "",
     }));
 }
@@ -369,6 +400,8 @@ export function cleanStudioProjects(sql, now = Date.now()) {
   sql.exec("DELETE FROM studio_approved WHERE project_id NOT IN (SELECT id FROM projects)");
   sql.exec("DELETE FROM studio_sites WHERE project_id NOT IN (SELECT id FROM projects)");
   sql.exec("DELETE FROM studio_logins WHERE expires_at < ?", now);
+  sql.exec(`DELETE FROM studio_invites WHERE (project_id IS NULL AND expires_at <= ?)
+    OR (project_id IS NOT NULL AND project_id NOT IN (SELECT id FROM projects))`, now);
   return old;
 }
 

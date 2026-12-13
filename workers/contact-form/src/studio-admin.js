@@ -4,9 +4,11 @@
 // (/api/admin/studio/<id>/preview) with the preview frame's CSP; the HTML can be downloaded.
 import { desk } from "./desk.js";
 import { FRAME_CSP, frameHtml } from "./studio.js";
-import { FREE_PROMPTS } from "./studio-shop.js";
-import { ORDER_STATUSES, currentVersion } from "./studio-store.js";
+import { checkSiteUrl } from "./studio-import.js";
+import { FREE_PROMPTS, readBody } from "./studio-shop.js";
+import { INVITE_PROMPTS, ORDER_STATUSES, currentVersion } from "./studio-store.js";
 import { signedIn } from "./support-routes.js";
+import { DAY, SITE_URL, newToken, sha256Hex } from "./support-core.js";
 
 const NO_STORE = { "Cache-Control": "no-store", "X-Robots-Tag": "noindex" };
 const HEADERS = {
@@ -29,8 +31,8 @@ const PAGE = `<!doctype html>
 <meta name="robots" content="noindex, nofollow">
 <title>Website-Studio siparişleri · NARLI DIGITAL</title>
 <link rel="stylesheet" href="/admin/destek/app.css?v=2">
-<link rel="stylesheet" href="/admin/destek/studio.css?v=4">
-<script src="/admin/destek/studio.js?v=6" defer></script>
+<link rel="stylesheet" href="/admin/destek/studio.css?v=5">
+<script src="/admin/destek/studio.js?v=7" defer></script>
 </head>
 <body>
 <header class="top">
@@ -39,6 +41,18 @@ const PAGE = `<!doctype html>
 </header>
 <main class="inbox">
 <section class="list" aria-label="Siparişler">
+<form class="stats invite-form" id="invite-form">
+<h2>${INVITE_PROMPTS} adımlık davet</h2>
+<label for="invite-website">Müşterinin web adresi (isteğe bağlı)</label>
+<input id="invite-website" name="website" type="text" inputmode="url" maxlength="300" placeholder="www.ornek.de">
+<button type="submit">Davet bağlantısı oluştur</button>
+<div id="invite-result" hidden>
+<label for="invite-link">Davet bağlantısı</label>
+<input id="invite-link" type="text" readonly>
+<button type="button" class="ghost" id="invite-copy">Bağlantıyı kopyala</button>
+</div>
+<p class="note" id="invite-status" role="status">Bağlantı 30 gün içinde etkinleştirilebilir ve bir proje açar.</p>
+</form>
 <div class="stats" id="stats" aria-label="Stüdyo kullanımı"></div>
 <p class="hint" id="list-empty">Henüz sipariş yok.</p><ul id="orders"></ul></section>
 <section class="thread" id="order" aria-live="polite"><p class="hint">Yükleniyor…</p></section>
@@ -70,6 +84,8 @@ select{font:inherit;padding:8px 10px;border:1px solid #d4dde8;border-radius:10px
 .tiles dt{font-size:12px;color:#55657a}.tiles dd{margin:0;font-size:18px;font-weight:700}
 .stats .note{font-size:12px;color:#55657a;margin:8px 0}
 .stats button{width:100%;margin-bottom:8px}
+.invite-form label{display:block;font-size:13px;margin:6px 0}
+.invite-form input{box-sizing:border-box;width:100%;min-width:0;font:inherit;padding:7px 9px;border:1px solid #d4dde8;border-radius:10px;margin-bottom:8px}
 .trials{list-style:none;margin:0;padding:0}
 .trials li{padding:10px 18px;border-bottom:1px solid #eef3f8;display:grid;gap:4px}
 .trials .brief{font-size:14px;color:#33445a;white-space:pre-wrap;word-break:break-word}
@@ -102,6 +118,39 @@ const SCRIPT = `
   };
 
   const statsEl = document.getElementById("stats");
+  const inviteForm = document.getElementById("invite-form");
+  const inviteLink = document.getElementById("invite-link");
+  const inviteResult = document.getElementById("invite-result");
+  const inviteStatus = document.getElementById("invite-status");
+  inviteForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const button = inviteForm.querySelector('button[type="submit"]');
+    button.disabled = true;
+    inviteStatus.textContent = "Bağlantı oluşturuluyor…";
+    try {
+      const { link } = await api("/api/admin/studio/invites", {
+        method: "POST",
+        body: JSON.stringify({ website: inviteForm.elements.website.value }),
+      });
+      inviteLink.value = link;
+      inviteResult.hidden = false;
+      inviteStatus.textContent = "Bağlantı hazır. Etkinleştirmek için 30 gün geçerli.";
+    } catch (error) {
+      inviteStatus.textContent = error.message === "http 400" ? "Geçerli bir web adresi girin." : "Bağlantı oluşturulamadı. Tekrar deneyin.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+  document.getElementById("invite-copy").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(inviteLink.value);
+      inviteStatus.textContent = "Bağlantı kopyalandı.";
+    } catch {
+      inviteLink.focus();
+      inviteLink.select();
+      inviteStatus.textContent = "Bağlantıyı seçtim. Kopyalama kısayolunu kullanabilirsiniz.";
+    }
+  });
   let trials = [];
   let accounts = [];
   let view = "trials";
@@ -117,7 +166,7 @@ const SCRIPT = `
       el("h2", {}, "Kayıtlı hesaplar"),
       el("dl", { class: "tiles" },
         tile("Toplam hesap", s.accounts || 0), tile("Son 7 gün", s.accountsWeek || 0), tile("Google ile", s.accountsGoogle || 0), tile("Şifreli", s.accountsPassword || 0)),
-      el("p", { class: "note" }, "Bir deneme, ziyaretçinin ilk KI adımıyla başlar. Ödenmemiş denemeler " + s.keepDays + " gün dokunulmazsa silinir. Bir hesap hem Google hem şifre kullanabilir."),
+      el("p", { class: "note" }, "Bir deneme, ilk KI adımıyla veya davetin etkinleştirilmesiyle başlar. Ödenmemiş denemeler " + s.keepDays + " gün dokunulmazsa silinir. Bir hesap hem Google hem şifre kullanabilir."),
       el("button", { type: "button", class: "ghost", onclick: () => showList("trials") }, "Ücretsiz denemeleri göster"),
       el("button", { type: "button", class: "ghost", onclick: () => showList("accounts") }, "Hesapları göster"));
   }
@@ -151,7 +200,7 @@ const SCRIPT = `
     try {
       const { orders, stats, trials: latest, accounts: people } = await api("/api/admin/studio");
       if (stats) showStats(stats);
-      trials = (latest || []).map((t) => ({ ...t, locked: stats && t.prompts >= stats.free }));
+      trials = (latest || []).map((t) => ({ ...t, locked: stats && t.prompts >= (t.invited ? stats.inviteFree : stats.free) }));
       accounts = people || [];
       if (!current) view === "accounts" ? showAccounts() : showTrials();
       emptyEl.hidden = orders.length > 0;
@@ -280,13 +329,26 @@ export async function handleStudioAdmin(request, env) {
   if (!match) return null;
   if (!env.SUPPORT || !(await signedIn(request, env))) return json({ error: "signed_out" }, 401);
   const [, id, preview] = match;
+  if (id === "invites" && !preview) {
+    if (request.method !== "POST" || !allowedOrigin(request)) return json({ error: "method" }, 405);
+    const body = await readBody(request, 2000);
+    if (!body || (body.website != null && typeof body.website !== "string")) return json({ error: "website" }, 400);
+    const website = (body.website || "").trim();
+    if (website && !checkSiteUrl(website)) return json({ error: "website" }, 400);
+    const code = newToken();
+    await desk(env).createStudioInvite({ hash: await sha256Hex(code), expiresAt: Date.now() + 30 * DAY });
+    const link = new URL("/website-studio", SITE_URL);
+    if (website) link.searchParams.set("website", website);
+    link.hash = `einladung=${code}`;
+    return json({ link: link.href }, 201);
+  }
   if (!id) {
     if (request.method !== "GET") return json({ error: "method" }, 405);
     const studio = desk(env);
     const [orders, stats, trials, accounts] = await Promise.all([
       studio.studioOrders(), studio.studioStats({ free: FREE_PROMPTS }), studio.studioTrials(50), studio.studioAccounts(50),
     ]);
-    return json({ orders, stats: { ...stats, free: FREE_PROMPTS }, trials, accounts });
+    return json({ orders, stats: { ...stats, free: FREE_PROMPTS, inviteFree: INVITE_PROMPTS }, trials, accounts });
   }
   if (!ORDER_ID.test(id)) return json({ error: "not_found" }, 404);
   const order = await desk(env).studioOrder(id);

@@ -7,10 +7,11 @@ import {
   FREE_PROMPTS, PAID_PROMPTS, PLANS, SOCIAL_START, cleanHandoff, cleanState, encodeForm, orderTotal, parseProjectToken, verifyStripeSignature,
 } from "../src/studio-shop.js";
 import {
-  attachStudioProject, cleanStudioProjects, createStudioProject, currentVersion, hashPassword, markStudioPaid, passwordMatches, saveStudioLogin, saveStudioState, studioAccountProjects,
+  INVITE_PROMPTS, attachStudioProject, cleanStudioProjects, createStudioProject, currentVersion, hashPassword, markStudioPaid, passwordMatches, saveStudioLogin, saveStudioState, studioAccountProjects,
   registerStudioUser, studioAccounts, studioProject, studioSessionEmail, studioStats, studioTrials, useStudioLink, useStudioPrompt, verifyStudioUser,
 } from "../src/studio-store.js";
 import { loginHash } from "../src/studio-session.js";
+import { sha256Hex } from "../src/support-core.js";
 import { fakeDesk } from "./fake-desk.mjs";
 
 const origin = "https://www.narli-digital.de";
@@ -123,6 +124,58 @@ test("free prompts are also limited per IP address and day; without payment set 
     assert.equal(response.status, 200);
     assert.equal(response.headers.get("X-Studio-Left"), null);
     cookie = cookie || cookieOf(response);
+  }
+});
+
+test("a single-use invitation grants ten steps, without lifting the ordinary IP or project limit", async () => {
+  const { call, desk, mails } = setup({ today: (name) => !name.startsWith("studio-free:") });
+  const code = randomBytes(24).toString("hex");
+  await desk.stub.createStudioInvite({ hash: await sha256Hex(code), expiresAt: Date.now() + 60_000 });
+  const invitation = (cookie) => request("/api/website-studio/invite", { body: { code }, cookie });
+
+  const response = await call(invitation());
+  assert.equal(response.status, 200);
+  const cookie = cookieOf(response);
+  const initial = await response.json();
+  assert.equal(initial.project.left, INVITE_PROMPTS);
+  assert.equal(initial.project.free, INVITE_PROMPTS);
+  assert.equal(initial.project.paid, false);
+  assert.equal(initial.offer.free, FREE_PROMPTS);
+  assert.equal((await call(invitation())).status, 404);
+  assert.equal((await (await call(invitation(cookie))).json()).project.ref, initial.project.ref);
+
+  for (let used = 1; used <= INVITE_PROMPTS; used++) {
+    const step = await call(request("/api/website-studio", { body: create, cookie }));
+    assert.equal(step.status, 200);
+    await step.text();
+    assert.equal(step.headers.get("X-Studio-Left"), String(INVITE_PROMPTS - used));
+  }
+  const blocked = await call(request("/api/website-studio", { body: create, cookie }));
+  assert.equal(blocked.status, 402);
+  assert.deepEqual(await blocked.json(), { error: "locked" });
+
+  const view = await (await call(request("/api/website-studio/project", { method: "GET", cookie }))).json();
+  assert.equal(view.project.prompts, INVITE_PROMPTS);
+  assert.equal(view.project.left, 0);
+  assert.equal((await (await call(invitation(cookie))).json()).project.left, 0);
+  assert.equal((await call(request("/api/website-studio", { body: create }))).status, 402, "regular IP quota remains in effect");
+  assert.equal(desk.calls.filter(([kind, name]) => kind === "day" && name === "studio-ai").length, INVITE_PROMPTS);
+  assert.equal(mails.length, 0);
+});
+
+test("expired invitations cannot be redeemed and valid invitations open separate projects", async () => {
+  const { call, desk } = setup();
+  async function activate(expiresAt, cookie) {
+    const code = randomBytes(24).toString("hex");
+    await desk.stub.createStudioInvite({ hash: await sha256Hex(code), expiresAt });
+    return call(request("/api/website-studio/invite", { body: { code }, cookie }));
+  }
+  assert.equal((await activate(Date.now() - 1)).status, 404);
+  const first = await activate(Date.now() + 60_000);
+  const second = await activate(Date.now() + 60_000, cookieOf(first));
+  assert.notEqual(cookieOf(first), cookieOf(second));
+  for (const response of [first, second]) {
+    assert.equal((await response.json()).project.left, INVITE_PROMPTS);
   }
 });
 

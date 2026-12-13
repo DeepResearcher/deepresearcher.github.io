@@ -536,10 +536,11 @@ function updateShop() {
   if (locked && selection) clearSelection();
 
   const left = freeLeft();
+  const free = project?.free ?? offer.free;
   meter.hidden = !offer.paywall || locked;
   meter.textContent = paid ? `Studio freigeschaltet · noch ${steps(left)}`
-    : !project || left >= offer.free ? `${offer.free} kostenlose KI-Schritte: Ihr erster Entwurf und ${offer.free - 1} Änderungen.`
-    : `Noch ${left} von ${offer.free} kostenlosen KI-Schritten.`;
+    : left >= free ? `${free} kostenlose KI-Schritte: Ihr erster Entwurf und ${free - 1} Änderungen.`
+    : `Noch ${left} von ${free} kostenlosen KI-Schritten.`;
   meter.classList.toggle("is-low", !paid && left === 1);
 
   const codeLocked = offer.paywall && !paid;
@@ -1111,6 +1112,43 @@ async function claimProject(token) {
   return true;
 }
 
+function showInvite(code, website) {
+  const box = $("#v0-invite");
+  const button = $("#v0-invite-activate");
+  const message = $("#v0-invite-msg");
+  box.hidden = false;
+  button.addEventListener("click", async () => {
+    if (busy) {
+      message.textContent = "Warten Sie, bis die aktuelle Änderung abgeschlossen ist.";
+      return;
+    }
+    button.disabled = true;
+    message.textContent = "Einladung wird geprüft …";
+    try {
+      if (project && hasOwn()) await syncNow();
+      const { ok, status } = await api("/invite", { method: "POST", body: { code } });
+      if (!ok) {
+        message.textContent = status === 404
+          ? "Dieser Einladungslink ist ungültig, abgelaufen oder wurde bereits verwendet."
+          : "Die Einladung konnte gerade nicht aktiviert werden. Bitte versuchen Sie es erneut.";
+        button.disabled = status === 404;
+        return;
+      }
+
+      // The response changed the project cookie. Do not copy the previous tab's draft to the new project.
+      clearTimeout(syncTimer);
+      syncTimer = 0;
+      try { sessionStorage.removeItem(STORE); } catch { /* storage unavailable */ }
+      const target = new URL(location.pathname, location.origin);
+      if (website) target.searchParams.set("website", website);
+      location.replace(target.href);
+    } catch {
+      message.textContent = "Die Einladung konnte gerade nicht aktiviert werden. Bitte versuchen Sie es erneut.";
+      button.disabled = false;
+    }
+  });
+}
+
 function restore(state) {
   const own = Array.isArray(state?.versions)
     ? state.versions.filter((v) => typeof v?.html === "string" && v.html.length < 120_000).slice(-MAX_VERSIONS)
@@ -1127,6 +1165,7 @@ async function start() {
   const sessionId = params.get("session_id") || "";
   const token = params.get("projekt") || "";
   const loginToken = (location.hash.match(/^#anmelden=([0-9a-f]{48})$/) || [])[1] || "";
+  const inviteCode = (location.hash.match(/^#einladung=([0-9a-f]{48})$/) || [])[1] || "";
   const hashNote = (location.hash.match(/^#konto=(google|fehler)$/) || [])[1] || "";
   // From a sector page (/website-fuer-…): a sample description of that sector goes into the input field.
   const sector = Object.hasOwn(SECTOR_IDEAS, params.get("branche") || "") ? SECTOR_IDEAS[params.get("branche")] : null;
@@ -1135,7 +1174,9 @@ async function start() {
   // From the customer panel: sign in for it (?anmelden=kundenbereich), or hand over the changes (?veroeffentlichen=1).
   const toPanel = params.get("anmelden") === "kundenbereich";
   const publish = params.get("veroeffentlichen") === "1";
-  if (back || token || loginToken || hashNote || toPanel || publish || params.has("branche") || params.has("website")) history.replaceState(null, "", location.pathname + (loginToken || hashNote ? "" : location.hash));
+  if (!inviteCode && (back || token || loginToken || hashNote || toPanel || publish || params.has("branche") || params.has("website"))) {
+    history.replaceState(null, "", location.pathname + (loginToken || hashNote ? "" : location.hash));
+  }
   const note = takeNote(hashNote);
 
   let saved = null;
@@ -1188,6 +1229,7 @@ async function start() {
   renderLog();
   renderChips();
   updateShop();
+  if (inviteCode) showInvite(inviteCode, website);
 
   if (token && !claimed) addMessage("studio", "Dieser Projekt-Link ist ungültig oder abgelaufen. Prüfen Sie den Link oder schreiben Sie uns über „Hilfe“.");
   if (claimed) addMessage("studio", "Ihr Projekt ist geöffnet. Sie können hier weiterarbeiten.");

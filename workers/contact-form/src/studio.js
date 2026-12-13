@@ -158,9 +158,9 @@ async function withinHour(request, env) {
   return desk(env).allow(`ip:studio:${hash}`, PER_IP_HOUR);
 }
 
-/** Free prompts only: per IP address and day, and for everyone per day. Paid projects have their own limit. */
-async function withinFreeLimits(request, env) {
-  if (!(await freeIpAllowed(request, env))) return "free_ip";
+/** A redeemed invite has its own fixed project budget. The shared daily cap still applies. */
+async function withinFreeLimits(request, env, invited) {
+  if (!invited && !(await freeIpAllowed(request, env))) return "free_ip";
   const daily = Number(env.STUDIO_DAILY_LIMIT) > 0 ? Number(env.STUDIO_DAILY_LIMIT) : DEFAULT_DAILY_LIMIT;
   if (!(await desk(env).allowToday("studio-ai", daily))) return "daily";
   return "ok";
@@ -274,7 +274,7 @@ export async function handleStudio(request, env, allowedOrigins, ctx, deps) {
   if (charge.error) return json({ error: charge.error }, charge.status, cookie);
   const refund = () => desk(env).refundStudioPrompt(charge.token.id);
   if (!charge.paid) {
-    const limit = await withinFreeLimits(request, env);
+    const limit = await withinFreeLimits(request, env, charge.invited);
     if (limit !== "ok") {
       await refund();
       return json({ error: limit }, limit === "free_ip" ? 402 : 429, { ...cookie, ...(limit === "daily" ? { "Retry-After": "3600" } : {}) });

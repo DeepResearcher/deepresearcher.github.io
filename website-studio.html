@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="/light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="/support-chat.css?v=20261130-1">
   <link rel="stylesheet" href="/website-studio.css?v=11">
-  <script type="module" src="/website-studio.mjs?v=13"></script>
+  <script type="module" src="/website-studio.mjs?v=14"></script>
   <script src="/contact-form.js?v=20261204-1" defer></script>
   <script src="/cookie-consent.js?v=20261115-2" defer></script>
   <script src="/support-chat.js?v=20261204-1" defer></script>
@@ -47,6 +47,11 @@
         <div class="v0-selection" id="v0-selection" hidden>
           <span id="v0-selection-label"></span>
           <button type="button" id="v0-selection-clear" aria-label="Auswahl aufheben">&times;</button>
+        </div>
+        <div class="v0-import" id="v0-invite" hidden>
+          <p class="v0-import-title"><strong>10 kostenlose KI-Schritte</strong> Ihre Einladung öffnet ein neues Projekt.</p>
+          <button type="button" class="v0-tool" id="v0-invite-activate">Einladung aktivieren</button>
+          <p class="v0-import-msg" id="v0-invite-msg" role="status"></p>
         </div>
         <form class="v0-import" id="v0-import" hidden>
           <p class="v0-import-title"><strong>Schon eine Website?</strong> Geben Sie die Adresse ein. Wir übernehmen Name, Adresse, Kontakt, Öffnungszeiten und Leistungen in die Beschreibung.</p>

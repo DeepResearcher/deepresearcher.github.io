@@ -14,7 +14,8 @@ import { desk } from "./desk.js";
 import { isEmail } from "./message.js";
 import { MAX_PAGE_HTML, stripDesign } from "./studio-html.js";
 import { accountEmail } from "./studio-session.js";
-import { OWNER_MAILS_PER_HOUR, SITE_URL, newThreadId, newToken, plainMail, sha256Hex } from "./support-core.js";
+import { OWNER_MAILS_PER_HOUR, SITE_URL, isToken, newThreadId, newToken, plainMail, sha256Hex } from "./support-core.js";
+import { INVITE_PROMPTS } from "./studio-store.js";
 
 /** AI prompts (first draft and changes) before payment, and after it per paid project (fair use). */
 export const FREE_PROMPTS = 3;
@@ -106,7 +107,7 @@ export const isPaidStatus = (status) => status !== "free" && status !== "refunde
 
 /**
  * Counts one AI prompt for the visitor's project (made on the first prompt). Returns
- * {token, cookie, paid, left} or {error, status, cookie}. `left` is null when payment is off.
+ * {token, cookie, paid, invited, left} or {error, status, cookie}. `left` is null when payment is off.
  */
 export async function chargePrompt(request, env) {
   const host = new URL(request.url).hostname;
@@ -128,7 +129,7 @@ export async function chargePrompt(request, env) {
   if (used.error === "paid_limit") return { error: "paid_limit", status: 429, cookie };
   if (used.error) return { error: "unavailable", status: 503, cookie };
   const paid = isPaidStatus(used.project.status);
-  return { token, cookie, paid, left: paywall || paid ? used.left : null };
+  return { token, cookie, paid, invited: used.project.invited, left: paywall || paid ? used.left : null };
 }
 
 /** Free prompts per IP address and day (only while payment is on). */
@@ -450,13 +451,15 @@ export function cleanState(state) {
 export function clientView(project, token, origin, env) {
   const paid = isPaidStatus(project.status);
   const paywall = paywallOn(env);
+  const free = project.invited ? INVITE_PROMPTS : FREE_PROMPTS;
   return {
     status: project.status,
     paid,
     plan: project.plan,
     social: project.social,
     prompts: project.prompts,
-    left: paid ? FREE_PROMPTS + PAID_PROMPTS - project.prompts : paywall ? Math.max(FREE_PROMPTS - project.prompts, 0) : null,
+    free,
+    left: paid ? free + PAID_PROMPTS - project.prompts : paywall ? Math.max(free - project.prompts, 0) : null,
     email: paid ? project.email : "",
     handoffSent: Boolean(project.handoff?.at),
     ref: token.id,
@@ -524,6 +527,26 @@ async function claimProject(request, env, url) {
   const project = await desk(env).studioProject(token.id, token.key);
   if (!project) return json({ error: "not_found" }, 404);
   return json({ project: clientView(project, token, url.origin, env), offer: offer(env) }, 200, { "Set-Cookie": projectCookie(token, url.hostname) });
+}
+
+async function redeemInvite(request, env, url) {
+  const body = await readBody(request, 2000);
+  if (!isToken(body?.code) || !(await perIpHour(request, env, "studio-invite", 30))) {
+    return json({ error: "invite" }, 404);
+  }
+  const result = await desk(env).redeemStudioInvite({
+    hash: await sha256Hex(body.code),
+    token: { id: newThreadId(), key: newToken() },
+    current: readProjectCookie(request),
+  });
+  if (!result) return json({ error: "invite" }, 404);
+
+  const { token, project } = result;
+  const email = await accountEmail(request, env).catch(() => null);
+  if (email) await desk(env).attachStudioProject(token.id, email, { key: token.key }).catch(() => {});
+  return json({ project: clientView(project, token, url.origin, env), offer: offer(env) }, 200, {
+    "Set-Cookie": projectCookie(token, url.hostname),
+  });
 }
 
 async function checkout(request, env, ctx, deps, url) {
@@ -764,7 +787,7 @@ async function notice(request, env, deps) {
 export async function handleStudioShop(request, env, ctx, deps, allowedOrigins) {
   const url = new URL(request.url);
   const path = url.pathname.replace(/\/+$/, "");
-  const routes = ["/api/website-studio/project", "/api/website-studio/project/claim", "/api/website-studio/checkout", "/api/website-studio/handoff", "/api/website-studio/cancel", "/api/website-studio/stripe-webhook", "/api/website-studio/import"];
+  const routes = ["/api/website-studio/project", "/api/website-studio/project/claim", "/api/website-studio/invite", "/api/website-studio/checkout", "/api/website-studio/handoff", "/api/website-studio/cancel", "/api/website-studio/stripe-webhook", "/api/website-studio/import"];
   if (!routes.includes(path)) return null;
   if (!env.SUPPORT) return json({ error: "unavailable" }, 503);
 
@@ -776,6 +799,7 @@ export async function handleStudioShop(request, env, ctx, deps, allowedOrigins) 
   if (path === "/api/website-studio/project") return request.method === "PUT" ? putProject(request, env) : json({ error: "method" }, 405, { Allow: "GET, PUT" });
   if (request.method !== "POST") return json({ error: "method" }, 405, { Allow: "POST" });
   if (path === "/api/website-studio/project/claim") return claimProject(request, env, url);
+  if (path === "/api/website-studio/invite") return redeemInvite(request, env, url);
   if (path === "/api/website-studio/checkout") return checkout(request, env, ctx, deps, url);
   if (path === "/api/website-studio/cancel") return notice(request, env, deps);
   if (path === "/api/website-studio/import") return importSite(request, env);

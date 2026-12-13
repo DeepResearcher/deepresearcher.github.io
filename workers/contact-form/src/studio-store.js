@@ -44,9 +44,6 @@ export const STUDIO_TABLES = `
   CREATE TABLE IF NOT EXISTS studio_invites (
     hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, project_id TEXT UNIQUE
   );
-  -- Temporary one-use production acceptance coupon; only the tester holds the code.
-  INSERT OR IGNORE INTO studio_invites (hash, expires_at)
-    SELECT 'e0dca278a9155e431e4b188fbbc5ba1f4ac23a4e543a20aaeb826bb970263620', 1797171607383 WHERE unixepoch() * 1000 < 1797171607383;
 `;
 
 const parse = (text) => {

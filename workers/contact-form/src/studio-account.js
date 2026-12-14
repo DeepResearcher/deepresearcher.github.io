@@ -5,7 +5,7 @@
 //   POST /api/website-studio/password-login  {email, password} -> signed in
 //   POST /api/website-studio/password        {password} (signed in) -> sets or changes the password
 //   GET  /api/website-studio/google          -> Google's sign-in page (OAuth, "openid email")
-//   GET  /api/website-studio/google/callback -> signed in, back to /website-studio#konto=google (or #konto=fehler)
+//   GET  /api/website-studio/google/callback -> back to the studio with an account status
 //   POST /api/website-studio/login           {email} -> a one-time link by e-mail (30 minutes) to /website-studio#anmelden=<token>
 //   POST /api/website-studio/login/confirm   {token} -> signed in
 //   GET  /api/website-studio/account         {account: {email, projects, hasPassword, google} | null, methods: {google}}
@@ -159,8 +159,10 @@ async function confirmLink(request, env, url) {
   if (!isToken(body?.token) || !(await perIpHour(request, env, "studio-confirm", 30))) return json({ error: "expired" }, 410);
   const link = await desk(env).useStudioLink(await loginHash(body.token));
   if (!link) return json({ error: "expired" }, 410);
-  const { cleared } = await desk(env).verifyStudioUser({ email: link.email });
-  const { body: result, cookies } = await signIn(request, env, url, link.email, { alsoProject: link.projectId, extra: { passwordCleared: cleared } });
+  const { cleared, created } = await desk(env).verifyStudioUser({ email: link.email });
+  const { body: result, cookies } = await signIn(request, env, url, link.email, {
+    alsoProject: link.projectId, extra: { passwordCleared: cleared, accountCreated: created },
+  });
   return json(result, 200, cookies);
 }
 
@@ -258,9 +260,9 @@ async function googleCallback(request, env, url) {
   if (!claims) return fail;
   // A Google account we know keeps its address here, even if its Gmail address changed since.
   const email = (await desk(env).studioUserByGoogle(claims.sub)) || claims.email;
-  await desk(env).verifyStudioUser({ email, googleSub: claims.sub });
+  const { created } = await desk(env).verifyStudioUser({ email, googleSub: claims.sub });
   const { cookies } = await signIn(request, env, url, email);
-  return redirect("/website-studio#konto=google", [...cookies, googleCookie("", url.hostname, 0)]);
+  return redirect(created ? "/website-studio#konto=google-neu" : "/website-studio#konto=google", [...cookies, googleCookie("", url.hostname, 0)]);
 }
 
 // ---------- the account ----------

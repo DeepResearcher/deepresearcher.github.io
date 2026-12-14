@@ -527,13 +527,13 @@ export async function setStudioPassword(sql, { email, password, now = Date.now()
 /**
  * The address is proven (sign-in link or Google). An account someone made earlier with this address and a password
  * but never proved loses that password and its sessions, so nobody can keep an address that is not theirs.
- * Returns {cleared} (true when such a password was removed).
+ * Returns whether the account was created and whether such a password was removed.
  */
 export function verifyStudioUser(sql, { email, googleSub = "", now = Date.now() }) {
   const u = userRow(sql, email);
   if (!u) {
     sql.exec("INSERT INTO studio_users (email, google_sub, verified_at, created_at) VALUES (?, ?, ?, ?)", email, googleSub, now, now);
-    return { cleared: false };
+    return { cleared: false, created: true };
   }
   const cleared = !u.verified_at && Boolean(u.password);
   if (cleared) sql.exec("DELETE FROM studio_logins WHERE kind = 'session' AND email = ?", email);
@@ -541,7 +541,7 @@ export function verifyStudioUser(sql, { email, googleSub = "", now = Date.now() 
     "UPDATE studio_users SET verified_at = COALESCE(verified_at, ?), google_sub = CASE WHEN ? != '' THEN ? ELSE google_sub END, password = CASE WHEN ? THEN '' ELSE password END WHERE email = ?",
     now, googleSub, googleSub, cleared ? 1 : 0, email,
   );
-  return { cleared };
+  return { cleared, created: false };
 }
 
 /** The address of a Google account we know, by Google's stable id (the e-mail at Google may change). */

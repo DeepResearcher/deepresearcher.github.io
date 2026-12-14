@@ -298,6 +298,28 @@ test("back from Stripe before the webhook: the project page asks Stripe for the 
   assert.equal(project.paid, true);
   assert.equal(project.plan, "service");
   assert.equal(project.social, "start");
+  assert.equal(project.purchase, undefined);
+});
+
+test("purchase analytics require the project's verified live Checkout session", async () => {
+  const { call } = setup();
+  const cookie = cookieOf(await call(request("/api/website-studio", { body: create })));
+  const { id } = parseProjectToken(cookie.split("=")[1]);
+  const sessionId = "cs_live_a1b2c3d4e5f6";
+  const get = async (query = "") => {
+    const response = await call(request("/api/website-studio/project" + query, { method: "GET", cookie }));
+    return (await response.json()).project;
+  };
+  assert.equal((await get()).purchase, undefined);
+  const paid = session(id, { id: sessionId });
+  assert.equal((await webhook(call, { type: "checkout.session.completed", data: { object: paid } })).status, 200);
+  assert.equal((await get()).purchase, undefined);
+  assert.equal((await get("?session_id=cs_live_wrong999999")).purchase, undefined);
+  const expected = { cents: 3990, transactionId: "studio-" + (await sha256Hex(sessionId)).slice(0, 32) };
+  assert.deepEqual((await get("?session_id=" + sessionId)).purchase, expected);
+  assert.deepEqual((await get("?session_id=" + sessionId)).purchase, expected);
+  await webhook(call, { type: "charge.refunded", data: { object: { refunded: true, payment_intent: "pi_123" } } });
+  assert.equal((await get("?session_id=" + sessionId)).purchase, undefined);
 });
 
 test("details after payment only for paid projects; a project link opens the project on another device", async () => {
@@ -574,6 +596,7 @@ test("accounts with a password: register, sign in, wrong password, change it; a 
   const token = Buffer.from(mails.at(-1).raw.split("\r\n\r\n")[1].replace(/\r\n/g, ""), "base64").toString().match(/#anmelden=([0-9a-f]{48})/)[1];
   const proven = await (await call(request("/api/website-studio/login/confirm", { body: { token } }))).json();
   assert.equal(proven.passwordCleared, true);
+  assert.equal(proven.accountCreated, false);
   assert.equal(proven.account.hasPassword, false);
   assert.equal((await (await call(request("/api/website-studio/account", { method: "GET", cookie: session }))).json()).account, null);
   assert.equal((await call(request("/api/website-studio/password-login", { body: { email: "anna@example.com", password: "ganz-neu-123" } }))).status, 401);
@@ -619,7 +642,7 @@ test("Google sign-in: state cookie, code exchange, checked ID token, signed in a
   const cookieP = cookieOf(await call(request("/api/website-studio", { body: create })));
   const back = await call(request(`/api/website-studio/google/callback?code=abc&state=${state}`, { method: "GET", from: null, cookie: `${stateCookie}; ${cookieP}` }));
   assert.equal(back.status, 302);
-  assert.equal(back.headers.get("Location"), "/website-studio#konto=google");
+  assert.equal(back.headers.get("Location"), "/website-studio#konto=google-neu");
   assert.match(sent[0][0], /^https:\/\/oauth2\.googleapis\.com\/token$/);
   assert.match(sent[0][1], /client_secret=secret-xyz/);
   const session = back.headers.getSetCookie().find((c) => c.startsWith("nd_studio_konto=")).split(";")[0];
@@ -639,6 +662,7 @@ test("Google sign-in: state cookie, code exchange, checked ID token, signed in a
   claims = { ...claims, email_verified: true, email: "cem.neu@gmail.com" };
   const again = await call(request(`/api/website-studio/google/callback?code=abc&state=${state}`, { method: "GET", from: null, cookie: stateCookie }));
   const session2 = again.headers.getSetCookie().find((c) => c.startsWith("nd_studio_konto=")).split(";")[0];
+  assert.equal(again.headers.get("Location"), "/website-studio#konto=google");
   assert.equal((await (await call(request("/api/website-studio/account", { method: "GET", cookie: session2 }))).json()).account.email, "cem@gmail.com");
   assert.deepEqual(await desk.stub.studioUserView("cem@gmail.com"), { hasPassword: false, google: true, verified: true });
 });

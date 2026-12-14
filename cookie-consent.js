@@ -89,10 +89,29 @@
     };
   }
 
+  function analyticsUrl(value) {
+    if (!value) return '';
+    var url = new URL(value);
+    url.hash = '';
+    if (/^\/website-studio(?:\.html|\/)?$/.test(url.pathname)) {
+      // The Studio URL can contain a project link, checkout session or customer website.
+      var campaign = /^(utm_(source|medium|campaign|id|term|content|source_platform|creative_format|marketing_tactic)|gclid|dclid|gbraid|wbraid|gclsrc|gad_source|gad_campaignid)$/;
+      Array.from(url.searchParams.keys()).forEach(function (name) {
+        if (!campaign.test(name)) url.searchParams.delete(name);
+      });
+    }
+    return url.href;
+  }
+
   function configure(id) {
     if (!id || state.configured[id]) return;
     state.configured[id] = true;
-    gtag('config', id);
+    var location = analyticsUrl(window.location.href);
+    var referrer = analyticsUrl(document.referrer);
+    var context = {};
+    if (location) context.page_location = location;
+    if (referrer) context.page_referrer = referrer;
+    gtag('config', id, context);
   }
 
   function start(choice) {
@@ -158,6 +177,25 @@
     if (!state.loaded) return;
     if (state.analytics) gtag('event', 'generate_lead', { send_to: GA_ID, form_name: kind + '_request' });
     if (state.marketing && ADS_ID && ADS_LEAD_LABEL) gtag('event', 'conversion', { send_to: ADS_ID + '/' + ADS_LEAD_LABEL });
+  };
+
+  window.ndTrackStudio = function (name, parameters, beforeNavigation) {
+    if (!state.loaded || !state.analytics) return;
+    if (['studio_draft_created', 'sign_up', 'begin_checkout', 'purchase'].indexOf(name) === -1) return;
+    var details = Object.assign({}, parameters, { send_to: GA_ID });
+    if (!beforeNavigation) {
+      gtag('event', name, details);
+      return;
+    }
+    return new Promise(function (resolve) {
+      var timeout = setTimeout(resolve, 350);
+      details.event_timeout = 350;
+      details.event_callback = function () {
+        clearTimeout(timeout);
+        resolve();
+      };
+      gtag('event', name, details);
+    });
   };
 
   function trackContactClick(event) {

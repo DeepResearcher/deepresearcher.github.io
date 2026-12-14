@@ -426,6 +426,7 @@ form.addEventListener("submit", async (event) => {
     addVersion(clean, mode === "create" ? "Erster Entwurf" : text.length > 34 ? `${text.slice(0, 33)}…` : text);
     addMessage("studio", doneText(mode));
     if (mode === "create") {
+      window.ndTrackStudio?.("studio_draft_created");
       const missing = missingFacts(text, clean);
       if (missing.length) addMessage("studio", `Bitte prüfen: ${missing.join(" und ")} aus Ihrer Beschreibung ${missing.length > 1 ? "fehlen" : "fehlt"} noch auf der Seite. Schreiben Sie mir z. B. „Füge im Kontaktbereich ${missing[0]} ein“.`);
     }
@@ -631,6 +632,27 @@ const checkoutError = (code) => ({
   other_account: "Dieses Projekt ist unter einer anderen E-Mail-Adresse gespeichert. Melden Sie sich mit dieser Adresse an, um es zu bestellen.",
 }[code] || "Die Zahlungsseite konnte nicht geöffnet werden. Bitte versuchen Sie es noch einmal oder schreiben Sie uns über „Fragen?“.");
 
+function trackStudioCheckout(event, plan, social, cents, transactionId = "") {
+  if (!Object.hasOwn(PLAN_CENTS, plan) || !Number.isSafeInteger(cents) || cents <= 0) return;
+  const netCents = Math.round(cents / 1.19);
+  const value = netCents / 100;
+  const details = {
+    currency: "EUR",
+    value,
+    items: [{
+      item_id: `studio-${plan}${social ? "-social" : ""}`,
+      item_name: "Website-Studio",
+      price: value,
+      quantity: 1,
+    }],
+  };
+  if (transactionId) {
+    details.transaction_id = transactionId;
+    details.tax = (cents - netCents) / 100;
+  }
+  return window.ndTrackStudio?.(event, details, event === "begin_checkout");
+}
+
 checkoutForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!offer.paywall || busy || checkoutButton.disabled) return;
@@ -643,14 +665,17 @@ checkoutForm.addEventListener("submit", async (event) => {
   showMessage(checkoutMsg, "");
   checkoutButton.disabled = true;
   checkoutButton.textContent = "Weiter zur Zahlung …";
+  const plan = chosenPlan();
+  const social = fields.social.checked;
   try {
     await syncNow();
     const { ok, data } = await api("/checkout", {
       method: "POST",
-      body: { plan: chosenPlan(), social: fields.social.checked, terms: true, start: true },
+      body: { plan, social, terms: true, start: true },
     });
     if (ok && typeof data.url === "string" && /^https?:\/\//.test(data.url)) {
       save();
+      await trackStudioCheckout("begin_checkout", plan, social, PLAN_CENTS[plan] + (social ? SOCIAL_FIRST_CENTS : 0));
       location.assign(data.url);
       return;
     }
@@ -940,11 +965,16 @@ accountForm.addEventListener("submit", async (event) => {
   const password = accountForm.elements.password.value;
   if (!validEmail(email)) { showMessage(accountMsg, accountError("email")); return; }
   if (password.length < (accountMode === "register" ? methods.minPassword : 1)) { showMessage(accountMsg, accountError(accountMode === "register" ? "password" : "wrong")); return; }
+  const registering = accountMode === "register";
   accountSend.disabled = true;
   try {
     await syncNow().catch(() => {});
-    const { ok, data } = await api(accountMode === "register" ? "/register" : "/password-login", { method: "POST", body: { email, password } });
-    if (ok) { signedInReload(accountMode === "register" ? "registered" : "signed-in"); return; }
+    const { ok, data } = await api(registering ? "/register" : "/password-login", { method: "POST", body: { email, password } });
+    if (ok) {
+      if (registering) await window.ndTrackStudio?.("sign_up", { method: "email_password" }, true);
+      signedInReload(registering ? "registered" : "signed-in");
+      return;
+    }
     showMessage(accountMsg, accountError(data.error));
   } catch {
     showMessage(accountMsg, accountError("network"));
@@ -1033,6 +1063,7 @@ async function confirmLogin(token) {
   if (data.methods) methods = { ...methods, ...data.methods };
   project = data.project || null;
   account = data.account || null;
+  if (data.accountCreated && account) await window.ndTrackStudio?.("sign_up", { method: "email_link" }, true);
   return data.passwordCleared ? "cleared" : true;
 }
 
@@ -1052,7 +1083,7 @@ function noteMessage(note) {
   const where = project ? "Ihr Projekt ist geöffnet und gespeichert." : "Ihr erster Entwurf wird automatisch in Ihrem Konto gespeichert.";
   const others = account.projects.length - (project ? 1 : 0) > 0 ? " Weitere Projekte finden Sie unter „Meine Projekte“." : "";
   const how = note === "registered" ? `Ihr Konto ist erstellt: angemeldet als ${account.email}.`
-    : note === "google" ? `Sie sind mit Google angemeldet als ${account.email}.`
+    : note === "google" || note === "google-neu" ? `Sie sind mit Google angemeldet als ${account.email}.`
     : `Sie sind angemeldet als ${account.email}.`;
   return `${how} ${where}${others}`;
 }
@@ -1167,7 +1198,7 @@ async function start() {
   const token = params.get("projekt") || "";
   const loginToken = (location.hash.match(/^#anmelden=([0-9a-f]{48})$/) || [])[1] || "";
   const inviteCode = (location.hash.match(/^#einladung=([0-9a-f]{48})$/) || [])[1] || "";
-  const hashNote = (location.hash.match(/^#konto=(google|fehler)$/) || [])[1] || "";
+  const hashNote = (location.hash.match(/^#konto=(google|google-neu|fehler)$/) || [])[1] || "";
   // From a sector page (/website-fuer-…): a sample description of that sector goes into the input field.
   const sector = Object.hasOwn(SECTOR_IDEAS, params.get("branche") || "") ? SECTOR_IDEAS[params.get("branche")] : null;
   // From a link like /website-studio?website=www.firma.de: the address goes into the "Schon eine Website?" field.
@@ -1197,6 +1228,7 @@ async function start() {
   } catch { /* offline or the API is down: the studio still works in this tab */ }
   updateAccount();
   const after = takeAfter();
+  if (note === "google-neu" && account?.google) await window.ndTrackStudio?.("sign_up", { method: "google" }, true);
   if (account && (toPanel || after?.next === "panel")) {
     location.replace("/kundenbereich");
     return;
@@ -1268,6 +1300,9 @@ async function afterPayment(sessionId) {
   if (!project?.paid) {
     addMessage("studio", "Danke! Ihre Zahlung wird noch bestätigt. Laden Sie die Seite in einer Minute neu. Falls es länger dauert, schreiben Sie uns über „Hilfe“, wir kümmern uns sofort darum.");
     return;
+  }
+  if (project.purchase) {
+    trackStudioCheckout("purchase", project.plan, project.social, project.purchase.cents, project.purchase.transactionId);
   }
   const confirmation = " Eine Bestätigung mit allen Schritten haben wir Ihnen per E-Mail geschickt, die Rechnung kommt separat. Den Stand Ihrer Website sehen Sie jederzeit im Kundenbereich (unter „Meine Projekte“).";
   addMessage("studio", (project.plan === "service"

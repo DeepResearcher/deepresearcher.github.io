@@ -504,7 +504,11 @@ async function getProject(request, env, ctx, deps, url) {
       console.error("studio: reading the checkout session failed:", error?.message || String(error));
     }
   }
-  return json({ project: project ? clientView(project, token, url.origin, env) : null, offer: offer(env) });
+  const view = project ? clientView(project, token, url.origin, env) : null;
+  if (view?.paid && /^cs_live_[A-Za-z0-9]{10,200}$/.test(sessionId) && sessionId === project.checkout?.id) {
+    view.purchase = { cents: project.amount, transactionId: "studio-" + (await sha256Hex(sessionId)).slice(0, 32) };
+  }
+  return json({ project: view, offer: offer(env) });
 }
 
 async function putProject(request, env) {

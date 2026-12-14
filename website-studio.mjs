@@ -1143,6 +1143,14 @@ async function claimProject(token) {
   return true;
 }
 
+function studioUrlWithoutFlowParams() {
+  const url = new URL(location.href);
+  for (const name of ["checkout", "session_id", "projekt", "branche", "website", "anmelden", "veroeffentlichen"]) {
+    url.searchParams.delete(name);
+  }
+  return url;
+}
+
 function showInvite(code, website) {
   const box = $("#v0-invite");
   const button = $("#v0-invite-activate");
@@ -1170,7 +1178,8 @@ function showInvite(code, website) {
       clearTimeout(syncTimer);
       syncTimer = 0;
       try { sessionStorage.removeItem(STORE); } catch { /* storage unavailable */ }
-      const target = new URL(location.pathname, location.origin);
+      const target = studioUrlWithoutFlowParams();
+      target.hash = "";
       if (website) target.searchParams.set("website", website);
       history.replaceState(null, "", target.href);
       location.reload();
@@ -1193,8 +1202,9 @@ function restore(state) {
 
 async function start() {
   const params = new URLSearchParams(location.search);
-  const back = params.get("checkout");
-  const sessionId = params.get("session_id") || "";
+  const pendingSession = history.state?.studioCheckoutSession || "";
+  const back = params.get("checkout") || (pendingSession ? "success" : "");
+  const sessionId = params.get("session_id") || pendingSession;
   const token = params.get("projekt") || "";
   const loginToken = (location.hash.match(/^#anmelden=([0-9a-f]{48})$/) || [])[1] || "";
   const inviteCode = (location.hash.match(/^#einladung=([0-9a-f]{48})$/) || [])[1] || "";
@@ -1206,8 +1216,13 @@ async function start() {
   // From the customer panel: sign in for it (?anmelden=kundenbereich), or hand over the changes (?veroeffentlichen=1).
   const toPanel = params.get("anmelden") === "kundenbereich";
   const publish = params.get("veroeffentlichen") === "1";
-  if (!inviteCode && (back || token || loginToken || hashNote || toPanel || publish || params.has("branche") || params.has("website"))) {
-    history.replaceState(null, "", location.pathname + (loginToken || hashNote ? "" : location.hash));
+  if (!inviteCode && (back || sessionId || token || loginToken || hashNote || toPanel || publish || params.has("branche") || params.has("website"))) {
+    const target = studioUrlWithoutFlowParams();
+    if (loginToken || hashNote) target.hash = "";
+    // Keep an unconfirmed checkout available on refresh without exposing its ID in the address bar.
+    const state = back === "success" && /^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(sessionId)
+      ? { studioCheckoutSession: sessionId } : null;
+    history.replaceState(state, "", target.href);
   }
   const note = takeNote(hashNote);
 
@@ -1301,6 +1316,7 @@ async function afterPayment(sessionId) {
     addMessage("studio", "Danke! Ihre Zahlung wird noch bestätigt. Laden Sie die Seite in einer Minute neu. Falls es länger dauert, schreiben Sie uns über „Hilfe“, wir kümmern uns sofort darum.");
     return;
   }
+  if (history.state?.studioCheckoutSession === sessionId) history.replaceState(null, "", location.href);
   if (project.purchase) {
     trackStudioCheckout("purchase", project.plan, project.social, project.purchase.cents, project.purchase.transactionId);
   }

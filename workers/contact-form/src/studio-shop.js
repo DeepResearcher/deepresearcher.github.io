@@ -517,7 +517,9 @@ async function putProject(request, env) {
   if (otherProject(request, token)) return json({ error: "other_project" }, 409);
   const body = await readBody(request, 1_200_000);
   const state = cleanState(body?.state);
-  if (!state) return json({ error: "state" }, 422);
+  // A filtered or empty version must never acknowledge a save and replace the last usable draft.
+  if (!state?.versions.length || state.versions.length !== body.state.versions.length ||
+      state.versions.some(version => !version.html.trim())) return json({ error: "state" }, 422);
   const text = JSON.stringify(state);
   if (text.length > 950_000) return json({ error: "size" }, 413);
   const ok = await desk(env).saveStudioState(token.id, token.key, text);

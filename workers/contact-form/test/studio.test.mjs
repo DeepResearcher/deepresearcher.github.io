@@ -61,7 +61,7 @@ test("the preview frame allows only our scripts and no connections or form posts
   assert.match(FRAME_CSP, /form-action 'none'/);
   assert.match(FRAME_CSP, /frame-ancestors 'self'/);
   const page = frameHtml("<h1>Hallo</h1><script>bad()</script>");
-  assert.match(page, /<script type="module" src="\/website-studio-frame\.mjs/);
+  assert.match(page, /<script type="module" src="\/website-studio-frame\.mjs\?v=3"/);
   assert.match(page, /<body><h1>Hallo<\/h1><\/body>/);
 });
 
@@ -88,11 +88,11 @@ test("streams the model's answer and counts the call per IP and per day", async 
     SUPPORT: desk.namespace,
     STUDIO_AI_ENABLED: "true",
     STUDIO_DAILY_LIMIT: "50",
-    AI: { run: async (model, options) => { seen = { model, options }; return sse('data: {"response":"<header>Morgenkruste</header>"}\n\n', "data: [DONE]\n"); } },
+    AI: { run: async (model, options) => { seen = { model, options }; return sse('data: {"response":"<header><h1>Bäckerei Morgenkruste</h1></header>"}\n\n', "data: [DONE]\n"); } },
   };
   const response = await handleStudio(post("/api/website-studio", { mode: "create", brief: "Bäckerei Morgenkruste in Potsdam mit Sauerteigbrot." }), env, origins);
   assert.equal(response.status, 200);
-  assert.equal(await response.text(), "<header>Morgenkruste</header>");
+  assert.equal(await response.text(), "<header><h1>Bäckerei Morgenkruste</h1></header>");
   assert.equal(seen.model, "@cf/deepseek-ai/deepseek-v4.1-flash-1017");
   assert.equal(seen.options.stream, true);
   assert.match(seen.options.messages[1].content, /Morgenkruste/);
@@ -101,6 +101,139 @@ test("streams the model's answer and counts the call per IP and per day", async 
   assert.equal(response.headers.get("X-Studio-Images"), "/assets/website-draft/bakery.webp");
   assert.match(desk.calls[0][1], /^ip:studio:[0-9a-f]{24}$/);
   assert.deepEqual(desk.calls[1], ["day", "studio-ai", 50]);
+});
+
+const completion = "\n<!--nd-studio:done-->";
+const page = "<main><h1>Bäckerei Morgenkruste</h1><p>Willkommen!</p></main>";
+const delta = (response) => `data: ${JSON.stringify({ response })}\n\n`;
+const initial = { mode: "create", brief: "Bäckerei Morgenkruste in Potsdam." };
+
+function streamingFixture() {
+  const desk = fakeDesk();
+  const background = [];
+  const ctx = { waitUntil: (promise) => background.push(promise) };
+  const env = {
+    SUPPORT: desk.namespace, STUDIO_AI_ENABLED: "true",
+    STRIPE_SECRET_KEY: "test", STRIPE_WEBHOOK_SECRET: "test",
+  };
+  let cookie = "";
+  const send = async (stream, input = initial, marker = true) => {
+    const request = post("/api/website-studio", input);
+    if (cookie) request.headers.set("Cookie", cookie);
+    if (marker) request.headers.set("X-Studio-Stream", "v1");
+    const response = await handleStudio(request, { ...env, AI: { run: async () => stream } }, origins, ctx);
+    cookie ||= response.headers.get("Set-Cookie").split(";")[0];
+    return response;
+  };
+  const balance = async () => {
+    const request = new Request(`${origin}/api/website-studio/project`, { headers: { Cookie: cookie } });
+    return (await (await handleStudio(request, env, origins)).json()).project;
+  };
+  return { desk, send, balance, background };
+}
+
+test("v1 streams the preview immediately and commits only at the end, including short element changes", async () => {
+  const { send, balance } = streamingFixture();
+  let source;
+  const result = await send(new ReadableStream({ start(c) { source = c; } }));
+  assert.equal(result.headers.get("X-Studio-Stream"), "v1");
+  const reader = result.body.getReader();
+  const encode = (line) => new TextEncoder().encode(line);
+  source.enqueue(encode(delta("<main>")));
+  assert.equal(new TextDecoder().decode((await reader.read()).value), "<main>");
+  source.enqueue(encode(delta(page.slice(6)) + "data: [DONE]\n"));
+  source.close();
+  const rest = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    rest.push(value);
+  }
+  assert.equal(Buffer.concat(rest).toString(), page.slice(6) + completion);
+  const part = { mode: "part", page, html: "<p>Willkommen!</p>", instruction: "Kürzer" };
+  const changed = await send(sse(delta("<p>Hallo!</p>")), part);
+  assert.equal(await changed.text(), "<p>Hallo!</p>" + completion);
+  assert.equal((await balance()).left, 1);
+});
+
+test("empty, malformed, truncated and unusable streams return the step before EOF, never a success marker", async () => {
+  const { send, balance } = streamingFixture();
+  for (const bad of [
+    "", "data: [DONE]\n", 'data: {"error":"upstream failed"}\n', delta("  "),
+    delta("Es tut mir leid, ich kann keine Website entwerfen."), delta("<h1>Zu kurz</h1>"),
+    delta(page) + "data: broken\n", delta(page) + 'data: {"error":"interrupted"}\n',
+    delta(page) + 'data: {"choices":[{"finish_reason":"length"}]}\n',
+    delta("<main>" + "x".repeat(60_000) + "</main>"),
+  ]) {
+    const result = await send(sse(bad));
+    assert.equal(result.status, 200);
+    assert.equal((await result.text()).endsWith(completion), false);
+    assert.equal((await balance()).left, 3);
+  }
+  const legacy = await send(sse("data: [DONE]\n"), initial, false);
+  await assert.rejects(legacy.text(), /Unusable/);
+  assert.equal((await balance()).left, 3);
+});
+
+test("cancellation during an upstream failure waits for one refund and leaves earlier successful steps intact", async () => {
+  const { desk, send, balance, background } = streamingFixture();
+  await (await send(sse(delta(page)))).text();
+  const original = desk.stub.refundStudioPrompt;
+  const started = Promise.withResolvers();
+  const allow = Promise.withResolvers();
+  let calls = 0;
+  desk.stub.refundStudioPrompt = async (id) => {
+    calls++;
+    started.resolve();
+    await allow.promise;
+    return original(id);
+  };
+  let source;
+  const failure = await send(new ReadableStream({ start(c) { source = c; } }));
+  source.error(new Error("network"));
+  await started.promise;
+  const cancelling = failure.body.cancel();
+  assert.equal((await balance()).left, 1);
+  allow.resolve();
+  await cancelling;
+  assert.equal(calls, 1);
+  assert.equal(background.length, 1);
+  assert.equal((await balance()).left, 2);
+});
+
+test("a visitor cancelling a live preview returns the prompt and cancels the model reader", async () => {
+  const { send, balance } = streamingFixture();
+  let cancelled = false;
+  const result = await send(new ReadableStream({
+    start(c) { c.enqueue(new TextEncoder().encode(delta("<main>"))); },
+    cancel() { cancelled = true; },
+  }));
+  const reader = result.body.getReader();
+  await reader.read();
+  await reader.cancel();
+  assert.equal(cancelled, true);
+  assert.equal((await balance()).left, 3);
+});
+
+test("the last free, invited or paid step can be retried after a failed stream", async () => {
+  for (const kind of ["free", "invited", "paid"]) {
+    const { desk, send, balance } = streamingFixture();
+    await (await send(sse(delta(page)))).text();
+    const id = (await balance()).ref;
+    if (kind === "invited") {
+      desk.sql.exec("INSERT INTO studio_invites (hash, expires_at, project_id) VALUES (?, ?, ?)", "test", Date.now() + 60_000, id);
+    } else if (kind === "paid") {
+      await desk.stub.markStudioPaid(id, { plan: "diy", social: "", email: "studio@example.com", amount: 3990, checkoutId: "cs_test_local" });
+    }
+    const { prompts, left } = await balance();
+    desk.sql.exec("UPDATE projects SET prompts = ? WHERE id = ?", prompts + left - 1, id);
+    const failed = await send(sse("data: [DONE]\n"));
+    assert.equal(failed.headers.get("X-Studio-Left"), "0");
+    assert.equal(await failed.text(), "");
+    assert.equal((await balance()).left, 1, kind);
+    assert.equal(await (await send(sse(delta(page)))).text(), page + completion);
+    assert.equal((await balance()).left, 0, kind);
+  }
 });
 
 test("photos only where they fit: decided from the brief or the page's text, not from alt texts", () => {
@@ -124,10 +257,10 @@ test("falls back to Llama when the first model fails, and refuses without limits
   const env = {
     SUPPORT: fakeDesk().namespace,
     STUDIO_AI_ENABLED: "true",
-    AI: { run: async (model) => { models.push(model); if (models.length === 1) throw new Error("5007 paid access"); return sse('data: {"response":"<p>ok</p>"}\n'); } },
+    AI: { run: async (model) => { models.push(model); if (models.length === 1) throw new Error("5007 paid access"); return sse('data: {"response":"<main><p>Willkommen in unserer Bäckerei</p></main>"}\n'); } },
   };
   const ok = await handleStudio(post("/api/website-studio", { mode: "edit", html: "<h1>x</h1>", instruction: "grün" }), env, origins);
-  assert.equal(await ok.text(), "<p>ok</p>");
+  assert.equal(await ok.text(), "<main><p>Willkommen in unserer Bäckerei</p></main>");
   assert.deepEqual(models, ["@cf/deepseek-ai/deepseek-v4.1-flash-1017", "@cf/meta/llama-3.3-70b-instruct-fp8-fast"]);
 
   const limited = await handleStudio(post("/api/website-studio", { mode: "edit", html: "<h1>x</h1>", instruction: "grün" }), { ...env, SUPPORT: fakeDesk({ today: false }).namespace }, origins);

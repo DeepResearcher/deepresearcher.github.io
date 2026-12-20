@@ -7,6 +7,7 @@
 // device; the free steps stay without sign-in.
 // Server: workers/contact-form/src/studio.js and studio-shop.js. Preview: /studio-frame (website-studio-frame.mjs).
 import { describeElement, extractHtml, replaceElement, sanitizeBody } from "/website-studio-core.mjs?v=1";
+import { createGuide } from "/website-studio-start.mjs?v=1";
 import { SECTOR_IDEAS } from "/website-studio-branchen.mjs?v=1";
 
 const STORE = "nd-website-studio-v2";
@@ -24,11 +25,9 @@ const SOCIAL_MONTH_CENTS = 2990;
 const $ = (selector) => document.querySelector(selector);
 const app = $("#v0-app");
 const log = $("#v0-log");
-const form = $("#v0-form");
-const input = $("#v0-input");
-const importForm = $("#v0-import");
-const importMsg = $("#v0-import-msg");
-const send = $("#v0-send");
+const form = $("#v0-edit");
+const input = $("#v0-edit-input");
+const send = $("#v0-edit-send");
 const chips = $("#v0-chips");
 const versionsSelect = $("#v0-versions");
 const selectionBox = $("#v0-selection");
@@ -74,12 +73,6 @@ const accountMsg = $("#account-msg");
 const accountInMsg = $("#account-in-msg");
 const accountList = $("#account-projects");
 
-const startIdeas = [
-  ["Bäckerei", "Wir sind die Bäckerei Morgenkruste in Potsdam. Wir backen Sauerteigbrot, Brötchen und saisonale Kuchen. Die Seite soll warm und einladend wirken."],
-  ["Elektriker", "Elektro Krause in Cottbus: Elektroinstallation, Wallboxen und Photovoltaik für Privat- und Gewerbekunden. Klar und modern, gern in Blau."],
-  ["Physiotherapie", "Physiotherapie Bewegt in Berlin-Mitte. Krankengymnastik, manuelle Therapie und Rückentraining. Öffnungszeiten: Mo–Fr 8.00–19.00 Uhr. Ruhig und freundlich."],
-  ["Yogastudio", "Yogastudio Atemraum in Leipzig mit Hatha-Yoga, Rückenyoga und Meditation. Kursplan und Probestunde wären schön. Ruhig und elegant."],
-];
 const editIdeas = [
   ["Wärmere Farben", "Mach die Farben wärmer"],
   ["Öffnungszeiten & Anfahrt", "Füge einen Abschnitt mit Öffnungszeiten und Anfahrt hinzu"],
@@ -118,6 +111,7 @@ let moved = false;
 function projectMoved() {
   if (moved) return;
   moved = true;
+  showMessage($("#edit-alert"), MOVED_TEXT);
   clearTimeout(syncTimer);
   addMessage("studio", MOVED_TEXT);
 }
@@ -125,6 +119,7 @@ function projectMoved() {
 async function api(path, { method = "GET", body } = {}) {
   const response = await fetch(`${API}${path}`, {
     method,
+    signal: AbortSignal.timeout?.(30000),
     headers: { ...projectHeader(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
     credentials: "same-origin",
@@ -136,20 +131,119 @@ async function api(path, { method = "GET", body } = {}) {
 
 // ---------- the preview frame ----------
 
-// Either side may be first: the frame says "ready" when its script runs, and answers our "ping". The page to show is
-// kept in `pending` and sent again on every "ready", so a reloaded frame catches up too.
+const editor = $("#editor");
+const canvas = $(".v0-canvas");
+const mobile = () => matchMedia("(max-width: 900px)").matches;
+const track = (name, data = {}) => window.ndTrackStudio?.(name, data);
+let initialized = false;
+let readyTracked = false;
+let frameRevision = 0;
+let frameTimeout;
+let previewReady = false;
+let previewMode = "";
+let loginAfter = null;
+let checkingOut = false;
+
+function reportReady() {
+  if (!initialized || readyTracked) return;
+  track("studio_ready");
+  if (guide.hasInvite()) track("studio_invite_view");
+  readyTracked = true;
+}
+
+document.addEventListener("nd:analytics-enabled", () => {
+  readyTracked = false;
+  reportReady();
+});
+
+const guide = createGuide({
+  api, track, importError: code => importError(code), importSummary, activate: activateInvite, editor: showEditor,
+  create: text => generate(text, true),
+  context: () => ({
+    own: hasOwn(), ref: project?.ref || "", paid: Boolean(project?.paid),
+    signedIn: Boolean(account), locked: isLocked(), left: freeLeft(),
+  }),
+});
+
+function showEditor() {
+  if (isLocked() && !hasOwn() && !busy) {
+    guide.empty();
+    updateShop();
+    return;
+  }
+  $("#guide").hidden = true;
+  editor.hidden = false;
+  app.dataset.state = "editor";
+  showPreview();
+  updateShop();
+  if (hasOwn() && !busy) setVersion(current);
+  else if (!hasOwn() && !busy) {
+    showMessage($("#edit-alert"), "Für dieses Projekt ist kein Entwurf verfügbar. Bitte melden Sie sich mit dem passenden Konto an oder öffnen Sie die Hilfe.");
+    if (mobile()) focusEdit();
+  }
+}
+
+function showPreview() {
+  document.querySelector('[data-tab="preview"]').click();
+  if (mobile()) canvas.scrollIntoView({ block: "start", behavior: "instant" });
+}
+
+function focusEdit() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  if (mobile()) $(".v0-chat").scrollIntoView({ block: "start", behavior: "instant" });
+  if (!input.disabled && hasOwn()) input.focus();
+}
+
+$("#jump-preview").addEventListener("click", showPreview);
+$("#jump-edit").addEventListener("click", focusEdit);
+if (!canvas.requestFullscreen) $("#v0-full").hidden = true;
+
+function waitForFrame() {
+  clearTimeout(frameTimeout);
+  if (!busy && !editor.hidden) {
+    progressText.textContent = "Vorschau wird geladen …";
+    progress.hidden = false;
+  }
+  $("#frame-error").hidden = true;
+  frameTimeout = setTimeout(() => {
+    if (editor.hidden || previewReady) return;
+    progress.hidden = true;
+    $("#frame-error").hidden = false;
+    track("studio_generation_error", { reason: "preview" });
+  }, 6500);
+}
+
+$("#retry-frame").addEventListener("click", () => {
+  frameReady = false;
+  waitForFrame();
+  frame.src = "/studio-frame";
+});
+
 window.addEventListener("message", (event) => {
   if (event.origin !== location.origin || event.source !== frame.contentWindow) return;
   const message = event.data || {};
   if (message.type === "ready") {
     frameReady = true;
-    if (pending) showInFrame(pending.html, pending.keepScroll);
+    if (pending) toFrame(pending);
     if (selectButton.getAttribute("aria-pressed") === "true") toFrame({ type: "select-mode", on: true });
   }
-  if (message.type === "select" && Number.isInteger(message.index)) {
+  if (message.type === "rendered" && message.revision === pending?.revision && message.revision && !previewReady) {
+    clearTimeout(frameTimeout);
+    previewReady = true;
+    $("#frame-error").hidden = true;
+    if (!busy) progress.hidden = true;
+    if (previewMode) {
+      track("studio_preview_visible", { mode: previewMode });
+      addMessage("studio", doneText(previewMode));
+      previewMode = "";
+    }
+    updateShop();
+  }
+  if (message.type === "select" && !busy && hasOwn() && previewReady && !isLocked() &&
+      selectButton.getAttribute("aria-pressed") === "true" && Number.isInteger(message.index)) {
     selection = { index: message.index, label: message.label || describeElement("", ""), html: String(message.html || "") };
     showSelection();
-    input.focus();
+    focusEdit();
   }
 });
 
@@ -157,12 +251,13 @@ const toFrame = (message) => frame.contentWindow?.postMessage(message, location.
 frame.addEventListener("load", () => toFrame({ type: "ping" }));
 toFrame({ type: "ping" });
 
-/** While the answer streams in, only up to the last complete tag (no half attributes in the preview). */
 const completeTags = (html) => html.slice(0, html.lastIndexOf(">") + 1);
 
-function showInFrame(html, keepScroll = false) {
-  pending = { html, keepScroll };
-  if (frameReady) toFrame({ type: "render", html, keepScroll });
+function showInFrame(html, keepScroll = false, final = false) {
+  previewReady = false;
+  pending = { type: "render", html, keepScroll, revision: final ? ++frameRevision : 0 };
+  if (final) waitForFrame();
+  if (frameReady) toFrame(pending);
 }
 
 // ---------- chat ----------
@@ -190,22 +285,19 @@ function renderLog() {
 }
 
 function renderChips() {
-  const own = hasOwn();
-  const ideas = own ? editIdeas : startIdeas;
-  chips.replaceChildren(...ideas.map(([label, text]) => {
+  chips.replaceChildren(...editIdeas.map(([label, text]) => {
     const button = document.createElement("button");
     button.type = "button";
     button.textContent = label;
     button.addEventListener("click", () => {
+      if (input.disabled) return;
+      if (input.value.trim() && !confirm("Ihre Eingabe durch den Vorschlag ersetzen?")) return;
       input.value = text;
       input.focus();
     });
     return button;
   }));
-  input.placeholder = selection ? "Was soll sich an diesem Element ändern?"
-    : own ? "Was soll sich ändern? Z. B. „Mach die Überschrift kürzer“ oder „Füge eine Preisliste hinzu“"
-    : "Beschreiben Sie Ihr Unternehmen: Name, Ort, Angebot, gewünschter Stil …";
-  send.textContent = own ? "Ändern" : "Erstellen";
+  input.placeholder = selection ? "Was soll sich an diesem Element ändern?" : "Was soll sich ändern? Z. B. „Überschrift kürzen“";
 }
 
 function showSelection() {
@@ -225,9 +317,10 @@ $("#v0-selection-clear").addEventListener("click", clearSelection);
 // ---------- versions and code ----------
 
 function setVersion(index, keepScroll = false) {
+  if (current !== index && !busy) previewMode = "";
   current = index;
   const version = versions[index];
-  showInFrame(version.html, keepScroll);
+  showInFrame(version.html, keepScroll, true);
   versionsSelect.replaceChildren(...versions.map((entry, position) => {
     const option = document.createElement("option");
     option.value = String(position);
@@ -235,8 +328,7 @@ function setVersion(index, keepScroll = false) {
     return option;
   }));
   versionsSelect.value = String(index);
-  versionsSelect.disabled = versions.length < 2;
-  app.dataset.state = hasOwn() ? "own" : "start";
+  versionsSelect.disabled = busy || versions.length < 2;
   updateShop();
   renderChips();
 }
@@ -245,7 +337,7 @@ function addVersion(html, label) {
   versions = versions.filter((version) => version.own);
   versions.push({ html, label, own: true });
   if (versions.length > MAX_VERSIONS) versions = versions.slice(-MAX_VERSIONS);
-  setVersion(versions.length - 1, true);
+  setVersion(versions.length - 1, previewMode !== "create");
   save();
 }
 
@@ -297,7 +389,8 @@ $("#v0-full").addEventListener("click", () => {
 async function stream(body, onText) {
   const response = await fetch(API, {
     method: "POST",
-    headers: { ...projectHeader(), "Content-Type": "application/json" },
+    signal: AbortSignal.timeout?.(120000),
+    headers: { ...projectHeader(), "X-Studio-Stream": "v1", "Content-Type": "application/json" },
     body: JSON.stringify(body),
     credentials: "same-origin",
   });
@@ -324,6 +417,11 @@ async function stream(body, onText) {
     }
   }
   text += decoder.decode();
+  if (response.headers.get("X-Studio-Stream") === "v1") {
+    const marker = "\n<!--nd-studio:done-->";
+    if (!text.endsWith(marker)) throw Object.assign(new Error("empty"), { code: "empty" });
+    text = text.slice(0, -marker.length);
+  }
   onText(text, images);
   return { text, images };
 }
@@ -360,10 +458,10 @@ function noteLeft(header) {
 }
 
 const errorText = (error) => ({
-  daily: "Das kostenlose KI-Kontingent für heute ist erreicht. Morgen geht es weiter, oder Sie schalten das Studio über „Website fertigstellen“ frei.",
+  daily: "Das kostenlose KI-Kontingent für heute ist erreicht. Versuchen Sie es morgen wieder oder schreiben Sie uns über „Hilfe“.",
   rate: "Sie haben in kurzer Zeit viele Änderungen geschickt. Bitte warten Sie ein paar Minuten.",
-  free_ip: "Von Ihrem Anschluss wurden heute schon viele kostenlose Entwürfe erstellt. Schalten Sie das Studio über „Website fertigstellen“ frei, oder versuchen Sie es morgen wieder.",
-  locked: "Ihre kostenlosen KI-Schritte sind aufgebraucht. Ihr Entwurf bleibt gespeichert: Wählen Sie unter „Website fertigstellen“, wie es weitergeht.",
+  free_ip: "Von Ihrem Anschluss wurden heute schon viele kostenlose Entwürfe erstellt. Versuchen Sie es morgen wieder oder schreiben Sie uns über „Hilfe“.",
+  locked: "Ihre kostenlosen KI-Schritte sind aufgebraucht. Ihr Entwurf bleibt gespeichert: Wählen Sie unter „Pakete ansehen“, wie es weitergeht.",
   paid_limit: "Sie haben alle KI-Schritte Ihres Pakets genutzt. Schreiben Sie uns über „Hilfe“, wir machen gern mit Ihnen weiter.",
   ai_disabled: "Die KI ist gerade nicht verfügbar. Schreiben Sie uns gern über „Hilfe“.",
 }[error.code] || "Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.");
@@ -373,78 +471,132 @@ function setBusy(on, text = "") {
   send.disabled = on;
   input.disabled = on;
   versionsSelect.disabled = on || versions.length < 2;
-  progress.hidden = !on;
-  progressText.textContent = text;
+  accountButton.disabled = on;
+  send.textContent = on ? "Wird erstellt …" : "Ändern";
+  for (const tab of document.querySelectorAll("[data-tab]")) tab.disabled = on && tab.dataset.tab === "code";
+  const rendering = !on && !editor.hidden && hasOwn() && !previewReady;
+  progress.hidden = !on && !rendering;
+  progressText.textContent = rendering ? "Vorschau wird geladen …" : text;
   app.toggleAttribute("aria-busy", on);
   updateShop();
 }
 
-form.addEventListener("submit", async (event) => {
+form.addEventListener("submit", event => {
   event.preventDefault();
+  if (busy || !hasOwn() || !previewReady || isLocked()) return;
   const text = input.value.trim();
-  if (busy || text.length < 3) return;
+  if (text.length < 3) {
+    showMessage($("#edit-alert"), "Bitte beschreiben Sie die Änderung mit mindestens drei Zeichen.");
+    input.focus();
+    return;
+  }
+  generate(text, false);
+});
+
+async function generate(text, creating) {
+  if (busy || !initialized) return;
+  if (moved) {
+    if (creating) guide.retry(MOVED_TEXT);
+    else showMessage($("#edit-alert"), MOVED_TEXT);
+    return;
+  }
   if (isLocked()) {
-    openShop();
+    showEditor();
     return;
   }
-  const own = hasOwn();
-  if (!own && text.length < 15) {
-    addMessage("studio", "Erzählen Sie mir etwas mehr: Wie heißt Ihr Unternehmen, wo sind Sie und was bieten Sie an?");
-    return;
-  }
-  input.value = "";
-  addMessage("user", selection ? `${selection.label} → ${text}` : text);
-
-  const base = own ? versions[current].html : "";
-  const part = own && selection ? selection : null;
-  const mode = !own ? "create" : part ? "part" : "edit";
-  if (mode === "create") brief = text;
-  setBusy(true, mode === "create" ? "Die KI entwirft Ihre Website. Sie sehen sie hier entstehen …"
-    : mode === "part" ? "Die KI überarbeitet das ausgewählte Element …"
-    : "Die KI setzt Ihre Änderung um …");
-
+  const base = creating ? "" : versions[current].html;
+  const part = !creating && selection;
+  const mode = creating ? "create" : part ? "part" : "edit";
+  const previous = { brief, chat: chat.slice() };
+  const previousLeft = freeLeft();
+  if (creating) {
+    clearSelection();
+    chat = [];
+    brief = text;
+    showInFrame("");
+  } else input.value = "";
+  showMessage($("#edit-alert"), "");
+  clearTimeout(syncTimer);
+  syncTimer = 0;
+  setBusy(true, creating ? "Ihre Website entsteht …" : "Änderung wird umgesetzt …");
+  showEditor();
+  // Keep the new brief out of the stored previous version until the stream succeeds.
+  chat.push({ role: "user", text: part ? `${part.label} → ${text}` : text });
+  renderLog();
+  track("studio_generation_start", { mode });
+  let first = true;
   try {
     const { text: answer, images } = await stream(
-      mode === "create" ? { mode, brief: text }
-        : mode === "part" ? { mode, html: part.html, page: base, instruction: text }
+      creating ? { mode, brief: text }
+        : part ? { mode, html: part.html, page: base, instruction: text }
         : { mode, html: base, instruction: text },
       (partial, allowed) => {
         const html = extractHtml(partial);
         if (!html) return;
-        if (mode === "part") {
+        if (first) {
+          first = false;
+          track("studio_first_content", { mode });
+        }
+        if (part) {
           const page = replaceElement(base, part.index, html);
           if (page) showInFrame(keepImages(page, allowed), true);
         } else if (completeTags(html)) {
-          showInFrame(keepImages(completeTags(html), allowed), mode !== "create");
+          showInFrame(keepImages(completeTags(html), allowed), !creating);
         }
       },
     );
     const html = extractHtml(answer);
-    const page = mode === "part" ? replaceElement(base, part.index, html) : html;
+    const page = part ? replaceElement(base, part.index, html) : html;
     const clean = page ? keepImages(sanitizeBody(page), images) : "";
     if (clean.length < 40) throw Object.assign(new Error("empty"), { code: "empty" });
-    addVersion(clean, mode === "create" ? "Erster Entwurf" : text.length > 34 ? `${text.slice(0, 33)}…` : text);
-    addMessage("studio", doneText(mode));
-    if (mode === "create") {
-      window.ndTrackStudio?.("studio_draft_created");
+    if (creating) guide.reset();
+    previewMode = mode;
+    unsavedMode = mode;
+    addVersion(clean, creating ? "Entwurf" : text.length > 34 ? text.slice(0, 33) + "…" : text);
+    if (creating) {
+      track("studio_draft_created");
       const missing = missingFacts(text, clean);
-      if (missing.length) addMessage("studio", `Bitte prüfen: ${missing.join(" und ")} aus Ihrer Beschreibung ${missing.length > 1 ? "fehlen" : "fehlt"} noch auf der Seite. Schreiben Sie mir z. B. „Füge im Kontaktbereich ${missing[0]} ein“.`);
+      if (missing.length) addMessage("studio", "Bitte prüfen Sie Ihre Angaben. Im Entwurf fehlt noch: " + missing.join(" und ") + ".");
     }
-    if (part) clearSelection();
+    clearSelection();
+    if (selectButton.getAttribute("aria-pressed") === "true") {
+      selectButton.setAttribute("aria-pressed", "false");
+      toFrame({ type: "select-mode", on: false });
+    }
+    syncNow().catch(() => {});
   } catch (error) {
-    if (error.code === "other_project") projectMoved();
-    else addMessage("studio", errorText(error));
-    if (versions[current]) showInFrame(versions[current].html, true);
-    if (!own) input.value = text;
-    if (error.code === "locked") noteLeft("0");
-    if (error.code === "locked" || error.code === "free_ip") {
-      updateShop();
-      setTimeout(openShop, 300);
+    brief = previous.brief;
+    chat = previous.chat;
+    renderLog();
+    if (dirty && !moved) save();
+    const reason = error.code || (error.name === "TimeoutError" ? "timeout" : "network");
+    track("studio_generation_error", { mode, reason });
+    if (reason === "other_project") projectMoved();
+    if (reason === "locked") noteLeft("0");
+    else if (!moved && project?.ref) {
+      // The response header reserves one step. A rejected stream releases it on the server.
+      if (Number.isFinite(previousLeft)) project.left = previousLeft;
+      try {
+        const { data } = await api("/project");
+        if (data.project?.ref === project.ref) project.left = data.project.left;
+      } catch { /* Retry against the server on the next step. */ }
     }
+    const message = moved ? MOVED_TEXT : errorText(error);
+    if (creating && !isLocked()) {
+      if (hasOwn()) showInFrame(versions[current].html, true, true);
+      guide.retry(message);
+    } else {
+      if (hasOwn()) setVersion(current, true);
+      input.value = creating ? "" : text;
+      showMessage($("#edit-alert"), message);
+      if (mobile()) $("#edit-alert").scrollIntoView({ block: "center" });
+    }
+  } finally {
+    setBusy(false);
+    if (isLocked() && !hasOwn()) showEditor();
+    else if (!editor.hidden && mobile() && $("#edit-alert").hidden) showPreview();
   }
-  setBusy(false);
-  if (!isLocked()) input.focus();
-});
+}
 
 // ---------- "Schon eine Website?": the facts of the current website as the description ----------
 
@@ -452,45 +604,19 @@ const importError = (code) => ({
   consent: "Bitte bestätigen Sie, dass Sie die Inhalte dieser Website verwenden dürfen.",
   url: "Bitte geben Sie eine Webadresse ein, z. B. www.ihre-firma.de.",
   rate: "Zu viele Versuche in kurzer Zeit. Bitte warten Sie ein paar Minuten.",
-  blocked: "Diese Website lässt sich von uns nicht automatisch lesen. Beschreiben Sie Ihr Unternehmen einfach unten in ein paar Sätzen.",
-  empty: "Auf dieser Website konnten wir kaum Text lesen (sie wird wohl erst im Browser aufgebaut). Beschreiben Sie Ihr Unternehmen einfach unten in ein paar Sätzen.",
+  blocked: "Diese Website lässt sich von uns nicht automatisch lesen. Wählen Sie „Angaben selbst eingeben“.",
+  empty: "Auf dieser Website konnten wir kaum Text lesen (sie wird wohl erst im Browser aufgebaut). Wählen Sie „Angaben selbst eingeben“.",
   not_html: "Unter dieser Adresse ist keine Website. Prüfen Sie die Adresse.",
-}[code] || "Diese Website war nicht erreichbar. Prüfen Sie die Adresse, oder beschreiben Sie Ihr Unternehmen einfach unten in ein paar Sätzen.");
+}[code] || "Diese Website war nicht erreichbar. Prüfen Sie die Adresse oder wählen Sie „Angaben selbst eingeben“.");
 
-importForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (busy) return;
-  const url = importForm.elements.url.value.trim();
-  if (!url) { showMessage(importMsg, importError("url")); importForm.elements.url.focus(); return; }
-  if (!importForm.elements.allowed.checked) { showMessage(importMsg, importError("consent")); return; }
-  showMessage(importMsg, "");
-  const button = $("#v0-import-send");
-  button.disabled = true;
-  button.textContent = "Wird gelesen …";
-  try {
-    const { ok, data } = await api("/import", { method: "POST", body: { url, allowed: true } });
-    if (ok && typeof data.brief === "string") {
-      input.value = data.brief;
-      addMessage("studio", importSummary(data));
-      input.focus();
-    } else {
-      showMessage(importMsg, importError(data.error));
-    }
-  } catch {
-    showMessage(importMsg, importError("network"));
-  }
-  button.disabled = false;
-  button.textContent = "Übernehmen";
-});
-
-function importSummary({ host, facts }) {
+function importSummary({ host, facts = {} }) {
   const got = [
     facts.name && "Name", (facts.street || facts.plz) && "Adresse", facts.phone && "Telefon", facts.email && "E-Mail",
     facts.hours && "Öffnungszeiten", facts.services?.length && "Leistungen",
   ].filter(Boolean);
   const lacking = [!facts.phone && "Telefon", !(facts.street || facts.plz) && "Adresse", !facts.hours && "Öffnungszeiten"].filter(Boolean);
   return `Ich habe ${host} gelesen${got.length ? ` und ${got.join(", ")} übernommen` : ""}. Fotos und Logo übernehme ich nicht. `
-    + `Prüfen Sie die Beschreibung unten, ergänzen Sie ${lacking.length ? lacking.join(", ") + " und " : ""}Ihren Wunsch-Stil, und klicken Sie auf „Erstellen“.`;
+    + `Prüfen Sie die Beschreibung unten, ergänzen Sie ${lacking.length ? lacking.join(", ") + " und " : ""}Ihren Wunsch-Stil, und klicken Sie auf „Vorschau erstellen“.`;
 }
 
 /** Phone, e-mail and postcode named in the description ("Telefon: …") that the new page does not show. */
@@ -509,17 +635,14 @@ function missingFacts(description, html) {
 }
 
 function doneText(mode) {
-  const first = mode === "create"
-    ? "Ihr erster Entwurf ist fertig. Schreiben Sie mir, was sich ändern soll, oder klicken Sie auf „Element auswählen“ und dann auf einen Bereich der Seite."
+  if (isLocked()) return "Das war Ihr letzter kostenloser KI-Schritt. Alle bisherigen Versionen finden Sie oben unter „Version“.";
+  return mode === "create"
+    ? "Änderungswünsche? Schreiben Sie mir oder wählen Sie ein Element in der Vorschau aus."
     : "Erledigt. Ältere Versionen finden Sie oben unter „Version“.";
-  if (!offer.paywall || project?.paid) return first;
-  const left = freeLeft();
-  if (left <= 0) return `${first} Das war Ihr letzter kostenloser KI-Schritt. Ihr Entwurf bleibt gespeichert; unter „Website fertigstellen“ geht es weiter.`;
-  return `${first} Noch ${left} kostenlose${left === 1 ? "r" : ""} ${left === 1 ? "KI-Schritt" : "KI-Schritte"}.`;
 }
 
 input.addEventListener("keydown", (event) => {
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+  if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.isComposing) {
     event.preventDefault();
     form.requestSubmit();
   }
@@ -531,9 +654,20 @@ input.addEventListener("keydown", (event) => {
 function updateShop() {
   const paid = Boolean(project?.paid);
   const locked = isLocked();
-  lockBox.hidden = !locked;
-  form.hidden = locked;
-  importForm.hidden = locked || hasOwn();
+  const working = !editor.hidden;
+  const canEdit = hasOwn() && !busy && !locked && previewReady;
+  lockBox.hidden = !locked || busy || !previewReady;
+  form.hidden = locked || !hasOwn();
+  input.disabled = send.disabled = !canEdit;
+  $("#v0-lock [data-open-account]").hidden = Boolean(account) || !hasOwn();
+  $("#v0-new").hidden = !working || !canEdit;
+  $(".app-link").hidden = !working;
+  openPackage.hidden = !working || (!paid && (!hasOwn() || !previewReady));
+  selectButton.disabled = !canEdit;
+  $("#jump-edit").textContent = locked ? "Details ↓" : "Bearbeiten ↓";
+  $("#jump-edit").disabled = busy || (!locked && !canEdit);
+  $("#mobile-package").hidden = openPackage.hidden;
+  for (const button of document.querySelectorAll("[data-open-package]")) button.disabled = busy;
   if (locked && selection) clearSelection();
 
   const left = freeLeft();
@@ -553,10 +687,11 @@ function updateShop() {
   projectLink.value = project?.link || "";
 
   openPackage.disabled = busy;
-  openPackage.textContent = !paid ? "Website fertigstellen"
+  openPackage.textContent = !paid ? "Pakete ansehen"
     : project.handoffSent ? "Angaben ergänzen"
     : project.plan === "service" ? "Angaben senden"
     : "Veröffentlichen lassen";
+  $("#mobile-package").textContent = openPackage.textContent;
   updatePlan();
 }
 
@@ -572,15 +707,27 @@ $("#v0-project-copy").addEventListener("click", async () => {
 
 /** "Website fertigstellen": the packages before payment, the details form after it. */
 function openShop() {
+  if (busy || (!project?.paid && !hasOwn())) return;
   if (project?.paid) return openHandoff();
   if (!packageDialog.open) {
     showMessage(checkoutMsg, "");
     updatePlan();
     packageDialog.showModal();
+    track("studio_packages_view", { plan: chosenPlan() });
   }
 }
 
 openPackage.addEventListener("click", openShop);
+$("#package-help").addEventListener("click", () => {
+  packageDialog.close();
+  track("studio_help_open");
+});
+document.addEventListener("nd:chat-closed", event => {
+  if (event.detail?.opener === $("#package-help") && !document.querySelector("dialog[open]")) {
+    openShop();
+    $("#package-help").focus();
+  }
+});
 for (const button of document.querySelectorAll("[data-open-package]")) button.addEventListener("click", openShop);
 for (const button of document.querySelectorAll("[data-package-close]")) button.addEventListener("click", () => packageDialog.close());
 for (const button of document.querySelectorAll("[data-handoff-close]")) button.addEventListener("click", () => handoffDialog.close());
@@ -608,19 +755,25 @@ function updatePlan() {
   channels.disabled = !social;
   channels.hidden = !social;
   const pay = offer.paywall;
-  consents.hidden = !pay;
+  consents.hidden = !pay || !account;
   $("#checkout-login").hidden = !pay || Boolean(account);
-  planSecure.hidden = !pay;
+  planSecure.hidden = !pay || !account;
+  checkoutButton.textContent = checkingOut ? "Weiter zur Zahlung …" : account ? "Zahlungspflichtig bestellen" : "Weiter zur Anmeldung";
   checkoutButton.hidden = !pay;
-  checkoutButton.disabled = busy;
+  checkoutButton.disabled = busy || checkingOut;
+  for (const field of checkoutForm.querySelectorAll("input")) field.disabled = checkingOut;
   request.className = pay ? "link-button" : "primary";
   request.textContent = pay ? "Lieber ein individuelles Angebot anfragen" : "Unverbindlich anfragen";
-  request.disabled = busy;
+  request.disabled = busy || checkingOut;
 }
 
-checkoutForm.addEventListener("change", () => {
+checkoutForm.addEventListener("change", event => {
+  if (["plan", "social"].includes(event.target.name)) {
+    checkoutForm.elements.terms.checked = checkoutForm.elements.start.checked = false;
+  }
+  showMessage(checkoutMsg, "");
   updatePlan();
-  save();
+  storeTab();
 });
 
 const checkoutError = (code) => ({
@@ -656,25 +809,30 @@ function trackStudioCheckout(event, plan, social, cents, transactionId = "") {
 checkoutForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   if (!offer.paywall || busy || checkoutButton.disabled) return;
+  if (!account) return signInToOrder();
   const fields = checkoutForm.elements;
   if (!fields.terms.checked || !fields.start.checked) {
     showMessage(checkoutMsg, checkoutError("consent"));
+    (fields.terms.checked ? fields.start : fields.terms).focus();
     return;
   }
-  if (!account) return signInToOrder();
   showMessage(checkoutMsg, "");
-  checkoutButton.disabled = true;
-  checkoutButton.textContent = "Weiter zur Zahlung …";
+  checkingOut = true;
+  updatePlan();
   const plan = chosenPlan();
   const social = fields.social.checked;
   try {
-    await syncNow();
+    if (!await requireSave(checkoutMsg)) {
+      track("studio_checkout_error", { reason: "save" });
+      return;
+    }
+    if (!packageDialog.open) return;
     const { ok, data } = await api("/checkout", {
       method: "POST",
       body: { plan, social, terms: true, start: true },
     });
     if (ok && typeof data.url === "string" && /^https?:\/\//.test(data.url)) {
-      save();
+      storeTab();
       await trackStudioCheckout("begin_checkout", plan, social, PLAN_CENTS[plan] + (social ? SOCIAL_FIRST_CENTS : 0));
       location.assign(data.url);
       return;
@@ -685,29 +843,33 @@ checkoutForm.addEventListener("submit", async (event) => {
       openShop();
     } else if (data.error === "signed_out") {
       account = null;
-      checkoutButton.disabled = false;
-      checkoutButton.textContent = "Zahlungspflichtig bestellen";
+      fields.terms.checked = fields.start.checked = false;
       signInToOrder();
       return;
     } else {
+      track("studio_checkout_error", { reason: data.error || "unknown" });
       showMessage(checkoutMsg, checkoutError(data.error));
     }
   } catch {
+    track("studio_checkout_error", { reason: "network" });
     showMessage(checkoutMsg, checkoutError("network"));
+  } finally {
+    checkingOut = false;
+    updatePlan();
+    if (packageDialog.open && !checkoutMsg.hidden) checkoutMsg.scrollIntoView({ block: "nearest" });
   }
-  checkoutButton.disabled = false;
-  checkoutButton.textContent = "Zahlungspflichtig bestellen";
 });
 
 /** Ordering needs an account: sign in (or make one) first, then the order goes on where it stopped. */
 function signInToOrder() {
+  track("studio_login_required", { plan: chosenPlan() });
   remember({
     next: "checkout",
     plan: chosenPlan(),
     social: checkoutForm.elements.social.checked,
     channels: Array.from(channels.querySelectorAll("input:checked"), (field) => field.value),
   });
-  save();
+  storeTab();
   packageDialog.close();
   accountPurpose = "order";
   accountMode = "register";
@@ -812,7 +974,11 @@ handoffForm.addEventListener("submit", async (event) => {
   handoffSend.disabled = true;
   handoffSend.textContent = "Wird gesendet …";
   try {
-    await syncNow();
+    if (!await requireSave(handoffMsg)) {
+      handoffSend.disabled = false;
+      handoffSend.textContent = "Angaben senden";
+      return;
+    }
     const { ok, data } = await api("/handoff", {
       method: "POST",
       body: {
@@ -968,7 +1134,7 @@ accountForm.addEventListener("submit", async (event) => {
   const registering = accountMode === "register";
   accountSend.disabled = true;
   try {
-    await syncNow().catch(() => {});
+    if (!await requireSave(accountMsg)) { accountSend.disabled = false; return; }
     const { ok, data } = await api(registering ? "/register" : "/password-login", { method: "POST", body: { email, password } });
     if (ok) {
       if (registering) await window.ndTrackStudio?.("sign_up", { method: "email_password" }, true);
@@ -992,8 +1158,10 @@ $("#account-link").addEventListener("click", async () => {
   const button = $("#account-link");
   button.disabled = true;
   try {
-    await syncNow().catch(() => {});
-    const { ok, data } = await api("/login", { method: "POST", body: { email } });
+    if (!await requireSave(accountMsg)) { button.disabled = false; return; }
+    let after;
+    try { after = JSON.parse(sessionStorage.getItem(AFTER)); } catch { /* optional */ }
+    const { ok, data } = await api("/login", { method: "POST", body: { email, after } });
     showMessage(accountMsg, ok
       ? `Wir haben Ihnen einen Anmelde-Link an ${email} geschickt. Er gilt ${data.minutes || 30} Minuten. Öffnen Sie ihn auf dem Gerät, auf dem Sie weiterarbeiten möchten; Ihr Projekt ist dann dort.`
       : accountError(data.error), ok);
@@ -1005,7 +1173,7 @@ $("#account-link").addEventListener("click", async () => {
 
 $("#account-google").addEventListener("click", async (event) => {
   event.preventDefault();
-  await syncNow().catch(() => {});
+  if (!await requireSave(accountMsg)) return;
   location.href = `${API}/google`;
 });
 
@@ -1032,7 +1200,7 @@ $("#password-form").addEventListener("submit", async (event) => {
 async function openAccountProject(id, button) {
   button.disabled = true;
   try {
-    await syncNow().catch(() => {});
+    if (!await requireSave(accountInMsg)) { button.disabled = false; return; }
     const { ok } = await api("/account/open", { method: "POST", body: { id } });
     if (ok) {
       try { sessionStorage.removeItem(STORE); } catch { /* blocked */ }
@@ -1048,9 +1216,14 @@ async function openAccountProject(id, button) {
 
 $("#account-logout").addEventListener("click", async () => {
   try {
-    await syncNow().catch(() => {});
-    await api("/logout", { method: "POST", body: {} });
-  } catch { /* signed out here anyway */ }
+    if (!await requireSave(accountInMsg)) return;
+    const { ok } = await api("/logout", { method: "POST", body: {} });
+    if (!ok) throw new Error("logout");
+  } catch {
+    showMessage(accountInMsg, "Die Abmeldung ist fehlgeschlagen. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.");
+    return;
+  }
+  guide.reset();
   try { sessionStorage.removeItem(STORE); } catch { /* blocked */ }
   location.reload();
 });
@@ -1063,6 +1236,7 @@ async function confirmLogin(token) {
   if (data.methods) methods = { ...methods, ...data.methods };
   project = data.project || null;
   account = data.account || null;
+  loginAfter = data.after || null;
   if (data.accountCreated && account) await window.ndTrackStudio?.("sign_up", { method: "email_link" }, true);
   return data.passwordCleared ? "cleared" : true;
 }
@@ -1094,32 +1268,89 @@ function snapshot() {
   return { versions: versions.filter((version) => version.own).map(({ html, label }) => ({ html, label })), current: hasOwn() ? Math.max(current, 0) : 0, chat: chat.slice(-40), brief };
 }
 
-function save() {
+let saving = Promise.resolve();
+let dirty = false;
+let saveRevision = 0;
+let unsavedMode = "";
+const saveFailure = "Die letzte Änderung konnte nicht gespeichert werden. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.";
+
+function storeTab() {
   try {
     sessionStorage.setItem(STORE, JSON.stringify({
-      ...snapshot(),
-      plan: chosenPlan(),
+      ...snapshot(), dirty, ref: project?.ref || "", plan: chosenPlan(),
       social: checkoutForm.elements.social.checked,
-      channels: Array.from(channels.querySelectorAll("input:checked"), (field) => field.value),
+      channels: Array.from(channels.querySelectorAll("input:checked"), field => field.value),
     }));
-  } catch { /* storage full or blocked: the studio still works */ }
-  if (project && !moved) {
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => { syncNow().catch(() => {}); }, SYNC_AFTER_MS);
-  }
+  } catch { /* Server saving still works if browser storage is disabled. */ }
 }
 
-/** Sends the work to the server right away (before payment, handoff and leaving the page). */
-async function syncNow() {
+function save() {
+  if (moved || !hasOwn()) return;
+  dirty = true;
+  saveRevision++;
+  storeTab();
   clearTimeout(syncTimer);
-  if (!project || moved) return false;
-  const { ok } = await api("/project", { method: "PUT", body: { state: snapshot() } });
-  return ok;
+  syncTimer = setTimeout(syncNow, SYNC_AFTER_MS);
 }
+
+// Serialize writes so that a slow response cannot replace a newer draft or authorize its checkout.
+function syncNow() {
+  clearTimeout(syncTimer);
+  syncTimer = 0;
+  if (!hasOwn()) return Promise.resolve(!moved);
+  if (moved) return Promise.resolve(false);
+  if (!project?.ref) {
+    $("#save-alert span").textContent = saveFailure;
+    $("#save-alert").hidden = false;
+    return Promise.resolve(false);
+  }
+  const revision = saveRevision;
+  const state = snapshot();
+  const ref = project.ref;
+  saving = saving.then(async () => {
+    if (moved || project?.ref !== ref) return false;
+    try {
+      const { ok, data } = await api("/project", { method: "PUT", body: { state } });
+      if (!ok || !data.ok) throw new Error("save");
+      if (project?.ref !== ref || revision !== saveRevision) return false;
+      $("#save-alert").hidden = true;
+      if (dirty) {
+        dirty = false;
+        storeTab();
+        if (unsavedMode) track("studio_saved", { mode: unsavedMode });
+        unsavedMode = "";
+      }
+      return true;
+    } catch {
+      if (ref === project?.ref && revision === saveRevision) {
+        $("#save-alert span").textContent = moved ? MOVED_TEXT : saveFailure;
+        $("#save-alert").hidden = false;
+        $("#retry-save").hidden = moved;
+        track("studio_save_error", { reason: moved ? "other_project" : "save" });
+      }
+      return false;
+    }
+  });
+  return saving;
+}
+
+async function requireSave(box) {
+  if (await syncNow()) return true;
+  showMessage(box, moved ? MOVED_TEXT : saveFailure);
+  return false;
+}
+
+$("#retry-save").addEventListener("click", async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  await syncNow();
+  button.disabled = false;
+});
 
 window.addEventListener("pagehide", () => {
-  if (!project || !syncTimer || moved) return;
+  if (!project || !dirty || !syncTimer || moved || busy) return;
   clearTimeout(syncTimer);
+  syncTimer = 0;
   fetch(`${API}/project`, {
     method: "PUT", keepalive: true, credentials: "same-origin",
     headers: { ...projectHeader(), "Content-Type": "application/json" },
@@ -1129,7 +1360,7 @@ window.addEventListener("pagehide", () => {
 
 async function loadProject(sessionId = "") {
   const { ok, data } = await api(`/project${sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ""}`);
-  if (!ok) return null;
+  if (!ok || !data.offer) throw new Error("project_unavailable");
   if (data.offer && typeof data.offer === "object") offer = { ...offer, ...data.offer };
   project = data.project || null;
   return project;
@@ -1145,49 +1376,46 @@ async function claimProject(token) {
 
 function studioUrlWithoutFlowParams() {
   const url = new URL(location.href);
-  for (const name of ["checkout", "session_id", "projekt", "branche", "website", "anmelden", "veroeffentlichen"]) {
+  for (const name of ["path", "checkout", "session_id", "projekt", "branche", "website", "anmelden", "veroeffentlichen"]) {
     url.searchParams.delete(name);
   }
   return url;
 }
 
-function showInvite(code, website) {
-  const box = $("#v0-invite");
-  const button = $("#v0-invite-activate");
-  const message = $("#v0-invite-msg");
-  box.hidden = false;
-  button.addEventListener("click", async () => {
-    if (busy) {
-      message.textContent = "Warten Sie, bis die aktuelle Änderung abgeschlossen ist.";
-      return;
-    }
-    button.disabled = true;
-    message.textContent = "Einladung wird geprüft …";
-    try {
-      if (project && hasOwn()) await syncNow();
-      const { ok, status } = await api("/invite", { method: "POST", body: { code } });
-      if (!ok) {
-        message.textContent = status === 404
-          ? "Dieser Einladungslink ist ungültig, abgelaufen oder wurde bereits verwendet."
-          : "Die Einladung konnte gerade nicht aktiviert werden. Bitte versuchen Sie es erneut.";
-        button.disabled = status === 404;
-        return;
-      }
-
-      // The response changed the project cookie. Do not copy the previous tab's draft to the new project.
-      clearTimeout(syncTimer);
-      syncTimer = 0;
-      try { sessionStorage.removeItem(STORE); } catch { /* storage unavailable */ }
-      const target = studioUrlWithoutFlowParams();
-      target.hash = "";
-      if (website) target.searchParams.set("website", website);
-      history.replaceState(null, "", target.href);
-      location.reload();
-    } catch {
-      message.textContent = "Die Einladung konnte gerade nicht aktiviert werden. Bitte versuchen Sie es erneut.";
-      button.disabled = false;
-    }
-  });
+async function activateInvite(code) {
+  if (!await syncNow()) throw new Error(moved ? MOVED_TEXT : saveFailure);
+  let result;
+  try {
+    result = await api("/invite", { method: "POST", body: { code } });
+  } catch {
+    throw new Error("Die Einladung konnte nicht aktiviert werden. Bitte prüfen Sie Ihre Verbindung.");
+  }
+  if (!result.ok || !result.data.project) {
+    throw Object.assign(new Error(result.status === 404
+      ? "Die Einladung ist ungültig, abgelaufen oder bereits verwendet. Sie können ohne Einladung fortfahren."
+      : "Bitte versuchen Sie die Aktivierung in wenigen Minuten erneut."), { code: result.status === 404 ? "invalid" : "unavailable" });
+  }
+  const { project: next, offer: nextOffer } = result.data;
+  if (nextOffer) offer = nextOffer;
+  if (next.ref !== project?.ref) {
+    clearSelection();
+    clearTimeout(syncTimer);
+    saveRevision++;
+    dirty = false;
+    unsavedMode = "";
+    current = -1;
+    versions = [];
+    chat = [];
+    brief = "";
+    try { sessionStorage.removeItem(STORE); } catch { /* optional */ }
+  }
+  project = next;
+  if (next.state && restore(next.state)) current = Math.min(next.state.current || 0, versions.length - 1);
+  delete project.state;
+  const target = studioUrlWithoutFlowParams();
+  target.hash = "";
+  history.replaceState(null, "", target.href);
+  updateShop();
 }
 
 function restore(state) {
@@ -1209,83 +1437,82 @@ async function start() {
   const loginToken = (location.hash.match(/^#anmelden=([0-9a-f]{48})$/) || [])[1] || "";
   const inviteCode = (location.hash.match(/^#einladung=([0-9a-f]{48})$/) || [])[1] || "";
   const hashNote = (location.hash.match(/^#konto=(google|google-neu|fehler)$/) || [])[1] || "";
-  // From a sector page (/website-fuer-…): a sample description of that sector goes into the input field.
+  const requested = params.get("path") || "";
   const sector = Object.hasOwn(SECTOR_IDEAS, params.get("branche") || "") ? SECTOR_IDEAS[params.get("branche")] : null;
-  // From a link like /website-studio?website=www.firma.de: the address goes into the "Schon eine Website?" field.
   const website = (params.get("website") || "").slice(0, 300);
-  // From the customer panel: sign in for it (?anmelden=kundenbereich), or hand over the changes (?veroeffentlichen=1).
   const toPanel = params.get("anmelden") === "kundenbereich";
   const publish = params.get("veroeffentlichen") === "1";
-  if (!inviteCode && (back || sessionId || token || loginToken || hashNote || toPanel || publish || params.has("branche") || params.has("website"))) {
+  let claimed = false;
+  let signedIn = null;
+  try {
+    if (loginToken) signedIn = await confirmLogin(loginToken);
+    if (!signedIn && token) claimed = await claimProject(token);
+    if (!claimed && !signedIn) {
+      await Promise.all([loadProject(back === "success" ? sessionId : ""), loadAccount()]);
+    } else if (claimed) await loadAccount();
+  } catch {
+    $("#guide-loading").hidden = true;
+    $("#guide-error").hidden = false;
+    return;
+  }
+
+  if (!inviteCode && (back || sessionId || token || loginToken || hashNote || toPanel || publish || sector || website || requested)) {
     const target = studioUrlWithoutFlowParams();
     if (loginToken || hashNote) target.hash = "";
-    // Keep an unconfirmed checkout available on refresh without exposing its ID in the address bar.
     const state = back === "success" && /^cs_(test|live)_[A-Za-z0-9]{10,200}$/.test(sessionId)
       ? { studioCheckoutSession: sessionId } : null;
     history.replaceState(state, "", target.href);
   }
   const note = takeNote(hashNote);
-
-  let saved = null;
-  try { saved = JSON.parse(sessionStorage.getItem(STORE)); } catch { saved = null; }
-  if (saved && PLAN_CENTS[saved.plan]) checkoutForm.elements.plan.value = saved.plan;
-  if (saved?.social === true) checkoutForm.elements.social.checked = true;
-  const checked = new Set(Array.isArray(saved?.channels) ? saved.channels : []);
-  for (const field of channels.querySelectorAll("input")) field.checked = checked.has(field.value);
-
-  let claimed = false;
-  let signedIn = null; // true or false after a sign-in link
-  try {
-    if (loginToken) signedIn = await confirmLogin(loginToken);
-    claimed = token ? await claimProject(token) : false;
-    if (!claimed && !signedIn) await loadProject(back === "success" ? sessionId : "");
-    if (!signedIn) await loadAccount();
-  } catch { /* offline or the API is down: the studio still works in this tab */ }
   updateAccount();
-  const after = takeAfter();
+  checkoutForm.elements.terms.checked = checkoutForm.elements.start.checked = false;
+  const tabAfter = takeAfter();
+  const after = loginToken ? loginAfter : tabAfter;
   if (note === "google-neu" && account?.google) await window.ndTrackStudio?.("sign_up", { method: "google" }, true);
   if (account && (toPanel || after?.next === "panel")) {
     location.replace("/kundenbereich");
     return;
   }
 
-  // The server's copy wins (it is what was paid for and what other devices see); else this tab's.
-  const fromServer = project?.state && restore(project.state);
-  const fromTab = !fromServer && restore(saved);
-  if (fromServer || fromTab) {
-    const first = Number((fromServer ? project.state : saved)?.current) || 0;
-    setVersion(Math.min(Math.max(first, 0), versions.length - 1));
-    if (fromTab && project) save();
-  } else {
-    if (!chat.length) {
-      chat.push({ role: "studio", text: sector
-        ? `Hallo! Unten steht schon eine Beispiel-Beschreibung für ${sector.forLabel}. Ersetzen Sie Name, Ort und Angebot durch Ihre eigenen Angaben und klicken Sie auf „Erstellen“. Ich entwerfe daraus Ihre Website, und Sie verfeinern sie im Gespräch.`
-        : "Hallo! Beschreiben Sie Ihr Unternehmen in ein paar Sätzen: Name, Ort, Angebot und gewünschter Stil. Ich entwerfe daraus Ihre Website, und Sie verfeinern sie im Gespräch. In der Vorschau sehen Sie ein Beispiel." });
-    }
-    if (sector && !input.value) input.value = sector.text;
-    if (website) importForm.elements.url.value = website;
-    try {
-      const example = await (await fetch("/assets/website-studio/example-bakery.html?v=2")).text();
-      versions = [{ html: sanitizeBody(example), label: "Beispiel", own: false }];
-      setVersion(0);
-    } catch {
-      versions = [];
-      updateShop();
-    }
+  let saved;
+  try { saved = JSON.parse(sessionStorage.getItem(STORE)); } catch { /* optional */ }
+  if (saved && saved.ref !== project?.ref) saved = null;
+  if (saved && Object.hasOwn(PLAN_CENTS, saved.plan)) checkoutForm.elements.plan.value = saved.plan;
+  checkoutForm.elements.social.checked = saved?.social === true;
+  const checked = new Set(Array.isArray(saved?.channels) ? saved.channels : []);
+  for (const field of channels.querySelectorAll("input")) field.checked = checked.has(field.value);
+
+  const state = saved?.dirty && !claimed && !loginToken ? saved : project?.state || saved;
+  if (restore(state)) {
+    current = Math.min(Math.max(Number(state.current) || 0, 0), versions.length - 1);
+    if (state === saved && project && saved.dirty) save();
   }
   if (project) delete project.state;
+  initialized = true;
+  accountButton.disabled = false;
   renderLog();
-  renderChips();
-  updateShop();
-  if (inviteCode) showInvite(inviteCode, website);
+  const newPath = Boolean(website || sector || ["new", "renew"].includes(requested));
+  const resume = !newPath && !inviteCode && !signedIn && !claimed && !back && !publish && !after
+    ? guide.savedDraft() : null;
+  const returning = Boolean(back || publish || after?.next === "checkout");
+  const shouldGuide = inviteCode || (!isLocked() && (!hasOwn() || (!returning && (newPath || resume))));
+  if (shouldGuide) {
+    guide.start({ code: inviteCode, website, sector, requested, saved: resume });
+    updateShop();
+  } else showEditor();
+  reportReady();
 
-  if (token && !claimed) addMessage("studio", "Dieser Projekt-Link ist ungültig oder abgelaufen. Prüfen Sie den Link oder schreiben Sie uns über „Hilfe“.");
-  if (claimed) addMessage("studio", "Ihr Projekt ist geöffnet. Sie können hier weiterarbeiten.");
-  if (signedIn === false) addMessage("studio", "Dieser Anmelde-Link ist abgelaufen oder wurde schon benutzt. Fordern Sie unter „Anmelden“ einen neuen an.");
-  if (signedIn && account) addMessage("studio", noteMessage("link"));
-  if (signedIn === "cleared") addMessage("studio", "Für diese Adresse war ein Passwort gespeichert, das nicht bestätigt war. Wir haben es aus Sicherheitsgründen entfernt; legen Sie unter „Meine Projekte“ ein neues fest.");
-  if (note && noteMessage(note)) addMessage("studio", noteMessage(note));
-  if (back === "cancel") addMessage("studio", "Die Zahlung wurde abgebrochen. Ihr Entwurf ist weiter gespeichert; Sie können jederzeit unter „Website fertigstellen“ fortfahren.");
+  const tell = message => {
+    if (editor.hidden) guide.notice(message);
+    else addMessage("studio", message);
+  };
+  if (token && !claimed) tell("Dieser Projekt-Link ist ungültig oder abgelaufen. Prüfen Sie den Link oder schreiben Sie uns über „Hilfe“.");
+  if (claimed) tell("Ihr Projekt ist geöffnet. Sie können hier weiterarbeiten.");
+  if (signedIn === false) tell("Dieser Anmelde-Link ist abgelaufen oder wurde schon benutzt. Fordern Sie unter „Anmelden“ einen neuen an.");
+  if (signedIn && account) tell(noteMessage("link"));
+  if (signedIn === "cleared") tell("Für diese Adresse war ein noch nicht bestätigtes Passwort gespeichert. Legen Sie unter „Meine Projekte“ ein neues fest.");
+  if (note && noteMessage(note)) tell(noteMessage(note));
+  if (back === "cancel") tell("Die Zahlung wurde abgebrochen." + (hasOwn() ? " Ihr Entwurf bleibt erhalten." : ""));
   if (back === "success") await afterPayment(sessionId);
   else if (publish && project?.paid) openHandoff();
   else if (toPanel) {
@@ -1293,13 +1520,15 @@ async function start() {
     accountPurpose = "panel";
     accountMode = "login";
     openAccount();
-  } else if (account && after?.next === "checkout" && offer.paywall && !project?.paid) {
+  } else if (account && after?.next === "checkout" && offer.paywall && !project?.paid && hasOwn()) {
+    track("studio_login_return", { plan: after.plan });
     // Signed in to order: back to the packages, as they were chosen.
     if (PLAN_CENTS[after.plan]) checkoutForm.elements.plan.value = after.plan;
     checkoutForm.elements.social.checked = after.social === true;
     const chosen = new Set(Array.isArray(after.channels) ? after.channels : []);
     for (const field of channels.querySelectorAll("input")) field.checked = chosen.has(field.value);
     openShop();
+    $(".plan-total").scrollIntoView({ block: "start" });
     showMessage(checkoutMsg, `Sie sind angemeldet als ${account.email}. Bestätigen Sie die beiden Punkte und klicken Sie auf „Zahlungspflichtig bestellen“.`, true);
   }
 }
@@ -1313,7 +1542,9 @@ async function afterPayment(sessionId) {
   }
   updateShop();
   if (!project?.paid) {
-    addMessage("studio", "Danke! Ihre Zahlung wird noch bestätigt. Laden Sie die Seite in einer Minute neu. Falls es länger dauert, schreiben Sie uns über „Hilfe“, wir kümmern uns sofort darum.");
+    const message = "Die Zahlung ist noch nicht bestätigt. Laden Sie die Seite in einer Minute neu. Falls es länger dauert, schreiben Sie uns über „Hilfe“.";
+    if (editor.hidden) guide.notice(message);
+    else addMessage("studio", message);
     return;
   }
   if (history.state?.studioCheckoutSession === sessionId) history.replaceState(null, "", location.href);
@@ -1327,40 +1558,13 @@ async function afterPayment(sessionId) {
   if (project.plan === "service") openHandoff();
 }
 
-$("#v0-new")?.addEventListener("click", async () => {
-  if (hasOwn()) {
-    const question = project?.paid
-      ? "Neu beginnen? Ihr aktueller Entwurf wird verworfen. Ihr Paket bleibt erhalten."
-      : "Neu beginnen? Ihr aktueller Entwurf wird verworfen. Bereits genutzte kostenlose KI-Schritte bleiben verbraucht.";
-    if (!confirm(question)) return;
-  }
-  versions = [];
-  chat = [];
-  brief = "";
-  current = -1;
-  try { sessionStorage.removeItem(STORE); } catch { /* blocked */ }
-  try { await syncNow(); } catch { /* the server copy stays; the tab starts fresh */ }
-  location.reload();
+$("#v0-new").addEventListener("click", () => {
+  if (busy || isLocked() || moved) return;
+  clearSelection();
+  guide.start();
+  updateShop();
+  window.scrollTo({ top: 0, behavior: "instant" });
 });
-
-// The site header on this page (the other service pages get this from landing-pages.js).
-const menuToggle = $(".menu-toggle");
-const primaryNav = $(".primary-nav");
-const setMenu = (open) => {
-  primaryNav?.classList.toggle("is-open", open);
-  menuToggle?.setAttribute("aria-expanded", String(open));
-  document.body.classList.toggle("menu-open", open);
-};
-menuToggle?.addEventListener("click", () => setMenu(!primaryNav?.classList.contains("is-open")));
-primaryNav?.querySelectorAll("a").forEach((link) => link.addEventListener("click", () => setMenu(false)));
-const year = document.getElementById("year");
-if (year) year.textContent = String(new Date().getFullYear());
-for (const link of document.querySelectorAll("[data-studio-start]")) {
-  link.addEventListener("click", (event) => {
-    event.preventDefault();
-    $("#studio").scrollIntoView({ block: "start" });
-    input.focus({ preventScroll: true });
-  });
-}
+$("#guide-retry").addEventListener("click", () => location.reload());
 
 start();

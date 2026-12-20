@@ -456,6 +456,7 @@
     document.documentElement.classList.remove("nd-chat-lock");
     const focusTarget = opener === bubble && bubble.hidden ? document.querySelector("[data-open-chat]") : opener;
     focusTarget?.focus();
+    document.dispatchEvent(new CustomEvent("nd:chat-closed", { detail: { opener } }));
     schedule();
   }
 

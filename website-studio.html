@@ -17,28 +17,110 @@
   <link rel="stylesheet" href="/cookie-consent.css?v=20261115-1">
   <link rel="stylesheet" href="/light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="/support-chat.css?v=20261130-1">
-  <link rel="stylesheet" href="/website-studio.css?v=11">
-  <script type="module" src="/website-studio.mjs?v=17"></script>
+  <link rel="stylesheet" href="/website-studio.css?v=12">
+  <script type="module" src="/website-studio.mjs?v=18"></script>
   <script src="/contact-form.js?v=20261204-1" defer></script>
-  <script src="/cookie-consent.js?v=20261115-2" defer></script>
-  <script src="/support-chat.js?v=20261204-1" defer></script>
+  <script src="/cookie-consent.js?v=20261220-1" defer></script>
+  <script src="/support-chat.js?v=20261220-1" defer></script>
 </head>
 <body class="studio-app-page" data-chat-inline>
-  <div class="studio studio-app" id="v0-app" data-state="start">
+  <div class="studio studio-app" id="v0-app" data-state="boot">
     <header class="app-bar">
       <a class="app-brand" href="/" aria-label="NARLI DIGITAL Startseite"><img src="/assets/brand-mark.svg" width="34" height="24" alt=""><span><strong>NARLI</strong> DIGITAL</span></a>
       <span class="app-title">Website-Studio</span>
       <nav class="app-actions" aria-label="Studio">
-        <button type="button" class="v0-tool" id="v0-account" aria-haspopup="dialog">Anmelden</button>
-        <button type="button" class="v0-tool" id="v0-new">Neu beginnen</button>
-        <a class="v0-tool app-link" href="/website-entwurf">So funktioniert es</a>
+        <button type="button" class="v0-tool" id="v0-account" disabled aria-haspopup="dialog">Anmelden</button>
+        <button type="button" class="v0-tool" id="v0-new" hidden>Neu beginnen</button>
+        <a class="v0-tool app-link" href="/website-entwurf" target="_blank" rel="noopener" hidden>So funktioniert es</a>
         <button type="button" class="v0-tool" data-open-chat>Hilfe</button>
-        <button type="button" class="primary" id="open-package">Website fertigstellen</button>
+        <button type="button" class="primary" id="open-package" hidden>Pakete ansehen</button>
       </nav>
     </header>
     <main id="main" class="app-main">
-      <div class="v0">
-      <aside class="v0-chat" aria-label="Gespräch mit dem Studio">
+      <section id="guide" class="guide" aria-labelledby="guide-title">
+        <div id="guide-loading" role="status">Website-Studio wird geladen …</div>
+        <div id="guide-error" hidden role="alert">
+          <p>Wir konnten Ihr Projekt nicht laden. Ihre bisherigen Angaben bleiben erhalten.</p>
+          <button type="button" class="primary" id="guide-retry">Erneut versuchen</button>
+        </div>
+        <noscript>Bitte aktivieren Sie JavaScript, um eine Website zu erstellen.</noscript>
+        <div class="guide-inner" hidden>
+          <div class="guide-nav">
+            <button type="button" class="back-link" id="guide-back" hidden>← Zurück</button>
+            <span id="guide-step"></span>
+          </div>
+          <h1 id="guide-title" tabindex="-1">Wie möchten Sie starten?</h1>
+          <p id="guide-caption"></p>
+          <p class="guide-alert" role="status" id="guide-note" hidden></p>
+          <div class="guide-choices" data-step="choice">
+            <button class="path-card" type="button" data-path="renew">
+              <svg viewBox="0 0 168 104" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="17" y="12" width="118" height="80" rx="9" fill="#fff"/><path d="M17 31h118"/><path d="M29 22h1m8 0h1m8 0h1"/>
+                <rect x="29" y="42" width="40" height="37" rx="4" fill="#b9f1e7" stroke="none"/><path d="m31 73 13-14 8 8 6-6 10 10M80 47h38m-38 10h22m-22 12h13"/>
+                <circle cx="130" cy="72" r="28" fill="#4cd7c3" stroke="#fff" stroke-width="4"/><path d="M117 70a13 13 0 0 1 24-5l1 2m0-9v9h-9m10 7a13 13 0 0 1-24 5l-1-2m0 9v-9h9"/>
+              </svg>
+              <span class="path-copy"><strong>Meine Website erneuern</strong><span>Vorhandene Angaben von Ihrer Website übernehmen und prüfen.</span></span>
+              <span class="path-arrow" aria-hidden="true">→</span>
+            </button>
+            <button class="path-card" type="button" data-path="new">
+              <svg viewBox="0 0 168 104" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="17" y="12" width="118" height="80" rx="9" fill="#fff"/><path d="M17 31h118"/><path d="M29 22h1m8 0h1m8 0h1"/>
+                <path d="m33 78 4-15 35-34 11 11-35 34-15 4Zm4-15 11 11m17-38 11 11" fill="#b9f1e7"/><path d="M62 76h32"/><path d="M100 8v16m-8-8h16m42 14v10m-5-5h10"/>
+                <circle cx="130" cy="72" r="28" fill="#4cd7c3" stroke="#fff" stroke-width="4"/><path d="M130 60v24m-12-12h24"/>
+              </svg>
+              <span class="path-copy"><strong>Neue Website erstellen</strong><span>Ihr Unternehmen beschreiben und mit einer neuen Seite starten.</span></span>
+              <span class="path-arrow" aria-hidden="true">→</span>
+            </button>
+          </div>
+          <section class="guide-panel" data-step="empty" hidden>
+            <p>Haben Sie den Entwurf in Ihrem Konto gespeichert? Öffnen Sie Ihre Projekte oder schreiben Sie uns. Wir helfen Ihnen weiter.</p>
+            <button type="button" class="primary" data-open-account>Meine Projekte öffnen</button>
+            <button type="button" class="link-button" data-open-chat>Hilfe im Chat</button>
+          </section>
+          <section class="guide-panel" id="v0-invite" data-step="invite" hidden>
+            <p id="v0-invite-detail">Die Einladung gilt für ein Projekt. Sie entscheiden, wann Sie den ersten KI-Schritt nutzen.</p>
+            <p class="guide-alert" id="v0-invite-msg" role="alert" hidden></p>
+            <button type="button" class="primary" id="v0-invite-activate">Einladung aktivieren und weiter</button>
+            <button type="button" class="link-button" id="invite-skip">Ohne Einladung fortfahren</button>
+          </section>
+          <form class="guide-panel" id="v0-import" data-step="address" hidden novalidate>
+            <label for="v0-import-url">Ihre bisherige Webadresse</label>
+            <input id="v0-import-url" name="url" type="text" inputmode="url" autocomplete="url" spellcheck="false" maxlength="300" placeholder="www.ihre-firma.de" aria-describedby="v0-import-msg">
+            <label class="guide-allowed"><input type="checkbox" name="allowed"> Die Website gehört meinem Unternehmen oder ich darf ihre Inhalte verwenden.</label>
+            <p class="guide-alert" id="v0-import-msg" role="alert" hidden></p>
+            <button type="submit" class="primary" id="v0-import-send">Angaben übernehmen →</button>
+            <button type="button" class="link-button" id="guide-manual">Angaben selbst eingeben</button>
+          </form>
+          <form id="guide-business" class="guide-panel" data-step="business" novalidate hidden>
+            <div class="guide-pair">
+              <label>Name Ihres Unternehmens<input name="company" autocomplete="organization" maxlength="110" placeholder="z. B. Salon Clara"></label>
+              <label>Ort oder Region <small>(optional)</small><input name="place" autocomplete="address-level2" maxlength="90" placeholder="z. B. Berlin"></label>
+            </div>
+            <label for="guide-offer">Was bieten Sie an?</label>
+            <textarea name="services" id="guide-offer" rows="4" maxlength="880" placeholder="z. B. Haarschnitte, Farbe und Beratung. Termine nach Vereinbarung."></textarea>
+            <p class="guide-alert" id="business-msg" role="alert" hidden></p>
+            <button class="primary" type="submit">Weiter zur Gestaltung →</button>
+          </form>
+          <form id="v0-form" class="guide-panel" data-step="review" novalidate hidden>
+            <label for="v0-input">Beschreibung Ihrer Website</label>
+            <textarea id="v0-input" rows="6" maxlength="1200" aria-describedby="guide-length guide-msg"></textarea>
+            <small id="guide-length"></small>
+            <fieldset id="guide-style">
+              <legend>Stil <small>(optional)</small></legend>
+              <label><input type="radio" name="style" value="" checked>Automatisch</label>
+              <label><input type="radio" name="style" value="Klar und modern">Modern</label>
+              <label><input type="radio" name="style" value="Warm und einladend">Einladend</label>
+              <label><input type="radio" name="style" value="Elegant und dezent">Elegant</label>
+            </fieldset>
+            <p class="guide-alert" id="guide-msg" role="alert" hidden></p>
+            <button class="primary" type="submit" id="v0-send">Vorschau erstellen →</button>
+          </form>
+          <p class="guide-foot" id="guide-foot"></p>
+          <button class="link-button" type="button" id="guide-return" hidden>Zurück zu meinem Entwurf</button>
+        </div>
+      </section>
+      <div class="v0" id="editor" hidden>
+      <aside class="v0-chat" tabindex="-1" aria-label="Gespräch mit dem Studio">
         <div class="v0-chat-head">
           <strong>Gespräch</strong>
           <label class="v0-version"><span>Version</span> <select id="v0-versions" disabled aria-label="Version auswählen"></select></label>
@@ -48,32 +130,21 @@
           <span id="v0-selection-label"></span>
           <button type="button" id="v0-selection-clear" aria-label="Auswahl aufheben">&times;</button>
         </div>
-        <div class="v0-import" id="v0-invite" hidden>
-          <p class="v0-import-title"><strong>10 kostenlose KI-Schritte</strong> Ihre Einladung öffnet ein neues Projekt.</p>
-          <button type="button" class="v0-tool" id="v0-invite-activate">Einladung aktivieren</button>
-          <p class="v0-import-msg" id="v0-invite-msg" role="status"></p>
+        <p id="edit-alert" class="guide-alert" role="alert" hidden></p>
+        <div id="save-alert" class="guide-alert" role="alert" hidden>
+          <span></span> <button class="link-button" id="retry-save" type="button">Erneut speichern</button>
         </div>
-        <form class="v0-import" id="v0-import" hidden>
-          <p class="v0-import-title"><strong>Schon eine Website?</strong> Geben Sie die Adresse ein. Wir übernehmen Name, Adresse, Kontakt, Öffnungszeiten und Leistungen in die Beschreibung.</p>
-          <div class="v0-import-row">
-            <label class="sr-only" for="v0-import-url">Adresse Ihrer bisherigen Website</label>
-            <input id="v0-import-url" name="url" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="z. B. www.ihre-firma.de">
-            <button type="submit" id="v0-import-send">Übernehmen</button>
-          </div>
-          <label class="v0-import-ok"><input type="checkbox" name="allowed"> Die Website gehört meinem Unternehmen, oder ich darf ihre Inhalte verwenden.</label>
-          <p class="v0-import-msg" id="v0-import-msg" role="status"></p>
-        </form>
-        <form class="v0-composer" id="v0-form">
-          <label class="sr-only" for="v0-input">Ihre Nachricht an das Studio</label>
-          <textarea id="v0-input" rows="3" maxlength="1200" placeholder="Beschreiben Sie Ihr Unternehmen: Name, Ort, Angebot, gewünschter Stil …"></textarea>
+        <form class="v0-composer" id="v0-edit">
+          <label class="sr-only" for="v0-edit-input">Ihre Nachricht an das Studio</label>
+          <textarea id="v0-edit-input" rows="3" maxlength="800" placeholder="Was soll sich ändern?"></textarea>
           <div class="v0-composer-bar">
             <div class="v0-chips" id="v0-chips" role="group" aria-label="Vorschläge"></div>
-            <button type="submit" class="v0-send" id="v0-send">Erstellen</button>
+            <button type="submit" class="v0-send" id="v0-edit-send">Ändern</button>
           </div>
         </form>
         <div class="v0-lock" id="v0-lock" hidden>
           <svg class="lock-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.5"></rect><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"></path></svg>
-          <p><strong>Ihre kostenlosen KI-Schritte sind aufgebraucht.</strong> Ihr Entwurf ist gespeichert. Schalten Sie das Studio frei und gestalten Sie weiter, oder lassen Sie uns die Website fertig gestalten.</p>
+          <p><strong>Ihre kostenlosen KI-Schritte sind aufgebraucht.</strong> Sie können Ihr Paket wählen oder Ihre Website von uns fertigstellen lassen.</p>
           <button type="button" class="primary" data-open-package>Website fertigstellen</button>
           <button type="button" class="link-button" data-open-account>Später weitermachen: kostenlos anmelden und Projekt speichern</button>
         </div>
@@ -82,16 +153,17 @@
           <label for="v0-project-link">Ihr Projekt-Link, auch für andere Geräte</label>
           <div><input id="v0-project-link" type="text" readonly><button type="button" class="v0-tool" id="v0-project-copy">Kopieren</button></div>
         </div>
+        <button type="button" class="link-button" id="jump-preview">↑ Zur Vorschau</button>
         <p class="v0-privacy">Bitte nur öffentliche Angaben verwenden. <a href="/datenschutz#website-entwurf">Datenschutz</a></p>
       </aside>
-      <section class="v0-canvas" aria-label="Vorschau Ihrer Website">
+      <section class="v0-canvas" tabindex="-1" aria-label="Vorschau Ihrer Website">
         <div class="v0-toolbar">
           <div class="v0-tabs" role="tablist" aria-label="Ansicht">
             <button type="button" role="tab" aria-selected="true" data-tab="preview">Vorschau</button>
             <button type="button" role="tab" aria-selected="false" data-tab="code">Code</button>
           </div>
           <div class="v0-tools">
-            <button type="button" class="v0-tool" id="v0-select" aria-pressed="false">Element auswählen</button>
+            <button type="button" class="v0-tool" id="v0-select" disabled aria-pressed="false">Element auswählen</button>
             <div class="v0-devices" role="group" aria-label="Gerät">
               <button type="button" data-device="desktop" aria-pressed="true">Desktop</button>
               <button type="button" data-device="tablet" aria-pressed="false">Tablet</button>
@@ -104,6 +176,10 @@
           <div class="v0-viewport">
             <iframe id="v0-frame" src="/studio-frame" sandbox="allow-scripts allow-same-origin" title="Vorschau Ihrer Website"></iframe>
           </div>
+          <div id="frame-error" class="guide-alert" role="alert" hidden>
+            Die Vorschau konnte nicht angezeigt werden. Ihr Entwurf bleibt erhalten.
+            <button type="button" id="retry-frame" class="link-button">Vorschau erneut laden</button>
+          </div>
           <div class="v0-progress" id="v0-progress" hidden role="status"><span class="v0-spinner" aria-hidden="true"></span><span id="v0-progress-text"></span></div>
         </div>
         <div class="v0-code" id="v0-code" hidden>
@@ -115,16 +191,20 @@
           <div class="v0-code-bar"><span>HTML mit Tailwind CSS</span><button type="button" class="v0-tool" id="v0-copy">Kopieren</button></div>
           <pre tabindex="0"><code id="v0-code-text"></code></pre>
         </div>
-      </section>
+        <div class="mobile-actions">
+          <button type="button" class="v0-tool" id="jump-edit">Bearbeiten ↓</button>
+          <button type="button" class="primary" data-open-package id="mobile-package">Pakete ansehen</button>
         </div>
+      </section>
+      </div>
     </main>
-    <p class="draft-note app-note">Alle Texte sind Entwürfe. Vor der Veröffentlichung prüfen und ergänzen wir sie mit Ihnen, zusammen mit Ihren Bildern, Kontaktdaten, Impressum und Datenschutz. <a href="/website-branchen">Websites nach Branche</a> · <a href="/impressum">Impressum</a> · <a href="/datenschutz#website-entwurf">Datenschutz</a> · <a href="/agb">AGB</a> · <a href="/widerruf">Widerrufsbelehrung</a> · <a href="/widerrufen">Vertrag widerrufen</a> · <a href="/kuendigen">Verträge hier kündigen</a> · <button type="button" class="cookie-settings-link" data-cookie-settings>Cookie-Einstellungen</button></p>
+    <p class="draft-note app-note"><a href="/website-entwurf" target="_blank" rel="noopener">So funktioniert es</a> · <a href="/impressum">Impressum</a> · <a href="/datenschutz#website-entwurf">Datenschutz</a> · <a href="/agb">AGB</a> · <a href="/widerruf">Widerrufsbelehrung</a> · <a href="/widerrufen">Vertrag widerrufen</a> · <a href="/kuendigen">Verträge hier kündigen</a> · <button type="button" class="cookie-settings-link" data-cookie-settings>Cookie-Einstellungen</button></p>
     <dialog class="package-dialog" id="package-dialog" aria-labelledby="package-title">
       <section class="package" id="business-paket">
         <button type="button" class="package-close" data-package-close aria-label="Schließen">&times;</button>
         <div class="package-heading">
-          <div><h2 id="package-title">Website fertigstellen</h2><p>Ihr Entwurf bleibt gespeichert. Wählen Sie, wie es weitergeht.</p></div>
-          <a class="service-link" href="mailto:info@narli-digital.de" data-open-chat>Fragen?</a>
+          <div><h2 id="package-title">Website fertigstellen</h2><p>Wählen Sie Ihr Paket. Für die Bestellung benötigen Sie ein kostenloses Konto.</p></div>
+          <button type="button" class="link-button" id="package-help" data-open-chat>Fragen?</button>
         </div>
         <form id="checkout-form" novalidate>
           <fieldset class="plan-options">
@@ -159,7 +239,7 @@
             <label class="consent"><input type="checkbox" name="terms"><span>Ich akzeptiere die <a href="/agb" target="_blank">AGB</a> und habe die <a href="/widerruf" target="_blank">Widerrufsbelehrung</a> gelesen.</span></label>
             <label class="consent"><input type="checkbox" name="start"><span>Ich verlange ausdrücklich, dass NARLI DIGITAL vor Ablauf der Widerrufsfrist mit der Leistung beginnt. Mir ist bekannt, dass mein Widerrufsrecht erlischt, sobald die Leistung vollständig erbracht ist.</span></label>
           </div>
-          <p class="checkout-login" id="checkout-login" hidden>Für die Bestellung brauchen Sie ein kostenloses Konto. Nach dem Klick melden Sie sich an oder erstellen eins; Ihr Entwurf bleibt erhalten. Unter Ihrem Konto finden Sie später Ihre Website, Rechnungen und Ihr Abo im <a href="/kundenbereich">Kundenbereich</a>.</p>
+          <p class="checkout-login" id="checkout-login" hidden>Melden Sie sich zuerst an oder erstellen Sie ein Konto. Danach prüfen Sie Ihr Paket und bestätigen die Bestellung.</p>
           <p class="checkout-msg" id="checkout-msg" role="alert" hidden></p>
           <div class="request-bar">
             <button type="button" class="link-button" id="request">Lieber ein individuelles Angebot anfragen</button>

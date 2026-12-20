@@ -6,8 +6,8 @@
 //   POST /api/website-studio/password        {password} (signed in) -> sets or changes the password
 //   GET  /api/website-studio/google          -> Google's sign-in page (OAuth, "openid email")
 //   GET  /api/website-studio/google/callback -> back to the studio with an account status
-//   POST /api/website-studio/login           {email} -> a one-time link by e-mail (30 minutes) to /website-studio#anmelden=<token>
-//   POST /api/website-studio/login/confirm   {token} -> signed in
+//   POST /api/website-studio/login           {email, after?} -> a one-time link by e-mail (30 minutes) to /website-studio#anmelden=<token>
+//   POST /api/website-studio/login/confirm   {token} -> signed in, with optional after for the panel or package review
 //   GET  /api/website-studio/account         {account: {email, projects, hasPassword, google} | null, methods: {google}}
 //   POST /api/website-studio/account/open    {id} -> opens one of the address's projects on this device
 //   POST /api/website-studio/logout          ends the session and forgets the project in this browser
@@ -21,7 +21,7 @@ import { desk } from "./desk.js";
 import { isEmail } from "./message.js";
 import { accountCookie, accountEmail, loginHash, readAccountCookie, SESSION_DAYS } from "./studio-session.js";
 import {
-  PANEL_URL, PLANS, RENEWAL_CENTS, clearProjectCookie, clientView, isPaidStatus, offer, perIpHour, projectCookie, readBody,
+  PANEL_URL, PLANS, RENEWAL_CENTS, SOCIAL_CHANNELS, clearProjectCookie, clientView, isPaidStatus, offer, perIpHour, projectCookie, readBody,
   readProjectCookie, stripe,
 } from "./studio-shop.js";
 import { MIN_PASSWORD } from "./studio-store.js";
@@ -112,21 +112,33 @@ async function opened(env, url, email, projects, target) {
 
 /**
  * Signs this browser in as `email`: a new session, the browser's project (and `alsoProject`, proven earlier) saved
- * under the address, the project of this browser opened if it is the address's, else the one changed last.
+ * under the address. A checkout link prefers the original draft, even if another tab opened a different project.
  */
-async function signIn(request, env, url, email, { alsoProject = "", extra = {} } = {}) {
+async function signIn(request, env, url, email, { alsoProject = "", after = null, extra = {} } = {}) {
   const session = newToken();
   await desk(env).saveStudioLogin({ hash: await loginHash(session), kind: "session", email, expiresAt: Date.now() + SESSION_DAYS * DAY });
   if (alsoProject) await desk(env).attachStudioProject(alsoProject, email);
   const current = readProjectCookie(request);
   if (current) await desk(env).attachStudioProject(current.id, email, { key: current.key });
   const projects = await desk(env).studioAccountProjects(email);
-  const target = projects.find((p) => p.id === current?.id) || projects[0] || null;
+  const checkoutId = after?.next === "checkout" ? alsoProject : "";
+  const target = projects.find((p) => p.id === checkoutId) || projects.find((p) => p.id === current?.id) || projects[0] || null;
   const { body, cookies } = await opened(env, url, email, projects, target);
+  // Never apply a selection meant for a missing or inaccessible draft to another project.
+  if (after && (!checkoutId || body.project?.ref === checkoutId)) body.after = after;
   return { body: { ...body, ...extra }, cookies: [accountCookie(session, url.hostname), ...cookies] };
 }
 
 const addressCounter = async (scope, email) => `${scope}:${(await sha256Hex(`${scope}:${email}`)).slice(0, 24)}`;
+
+/** Only navigation and package choices survive a tab change. No URLs, contact details or order consents. */
+function loginDestination(after) {
+  if (after?.next === "panel") return { next: "panel" };
+  if (after?.next !== "checkout" || typeof after.plan !== "string" || !Object.hasOwn(PLANS, after.plan)
+    || typeof after.social !== "boolean" || !Array.isArray(after.channels)) return null;
+  const channels = after.social ? [...new Set(after.channels.filter((name) => SOCIAL_CHANNELS.includes(name)))] : [];
+  return { next: "checkout", plan: after.plan, social: after.social, channels };
+}
 
 async function requestLink(request, env, deps, url) {
   const body = await readBody(request, 2000);
@@ -142,7 +154,10 @@ async function requestLink(request, env, deps, url) {
   const current = readProjectCookie(request);
   const projectId = current && (await desk(env).studioProject(current.id, current.key)) ? current.id : "";
   const token = newToken();
-  await desk(env).saveStudioLogin({ hash: await loginHash(token), kind: "link", email, projectId, expiresAt: Date.now() + LINK_MINUTES * 60_000 });
+  await desk(env).saveStudioLogin({
+    hash: await loginHash(token), kind: "link", email, projectId, expiresAt: Date.now() + LINK_MINUTES * 60_000,
+    after: loginDestination(body.after),
+  });
   const mail = loginMail(`${url.origin}/website-studio#anmelden=${token}`);
   try {
     const raw = plainMail({ from: env.CONTACT_FROM, fromName: "NARLI DIGITAL Website-Studio", to: email, replyTo: env.REPLY_TO || env.CONTACT_FROM, ...mail });
@@ -161,7 +176,7 @@ async function confirmLink(request, env, url) {
   if (!link) return json({ error: "expired" }, 410);
   const { cleared, created } = await desk(env).verifyStudioUser({ email: link.email });
   const { body: result, cookies } = await signIn(request, env, url, link.email, {
-    alsoProject: link.projectId, extra: { passwordCleared: cleared, accountCreated: created },
+    alsoProject: link.projectId, after: loginDestination(link.after), extra: { passwordCleared: cleared, accountCreated: created },
   });
   return json(result, 200, cookies);
 }

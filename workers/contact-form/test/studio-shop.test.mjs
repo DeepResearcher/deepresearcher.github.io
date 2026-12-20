@@ -31,7 +31,7 @@ function setup({ paywall = true, today = true, ai } = {}) {
   const env = {
     SUPPORT: desk.namespace,
     STUDIO_AI_ENABLED: "true",
-    AI: ai || { run: async () => sse("<header>Morgenkruste</header>") },
+    AI: ai || { run: async () => sse("<header><h1>Bäckerei Morgenkruste</h1></header>") },
     CONTACT_FROM: "website@narli-digital.de",
     CONTACT_TO: "owner@example.com",
     MAIL: { send: async (message) => { mails.push(message); } },
@@ -91,7 +91,7 @@ test("three free prompts, then the project is locked; a failed AI call gives its
   const { call } = setup();
   const first = await call(request("/api/website-studio", { body: create }));
   assert.equal(first.status, 200);
-  assert.equal(await first.text(), "<header>Morgenkruste</header>");
+  assert.equal(await first.text(), "<header><h1>Bäckerei Morgenkruste</h1></header>");
   const cookie = cookieOf(first);
   assert.match(cookie, /^nd_studio=[0-9a-z]+-[0-9a-f]{12}\.[0-9a-f]{48}$/);
   assert.match(first.headers.get("Set-Cookie"), /HttpOnly; Secure; SameSite=Lax; Domain=narli-digital\.de/);
@@ -177,6 +177,22 @@ test("expired invitations cannot be redeemed and valid invitations open separate
   for (const response of [first, second]) {
     assert.equal((await response.json()).project.left, INVITE_PROMPTS);
   }
+});
+
+test("an invalid or empty save cannot erase the last usable version", async () => {
+  const { call } = setup();
+  const response = await call(request("/api/website-studio", { body: create }));
+  await response.text();
+  const cookie = cookieOf(response);
+  const path = "/api/website-studio/project";
+  const put = versions => call(request(path, { method: "PUT", body: { state: { versions } }, cookie }));
+  const first = { html: "<h1>Erste Version</h1>", label: "v1" };
+  assert.equal((await put([first])).status, 200);
+  for (const invalid of [[], [first, { html: "x".repeat(61000) }], [{ html: " " }]]) {
+    assert.equal((await put(invalid)).status, 422);
+  }
+  const { project } = await (await call(request(path, { method: "GET", cookie }))).json();
+  assert.deepEqual(project.state.versions, [first]);
 });
 
 test("keeps the work on the server, cleaned, and gives it back", async () => {
@@ -472,6 +488,25 @@ test("admin numbers: trials per period, AI steps, used-up free steps, payments; 
   assert.doesNotThrow(() => new Function(script));
   assert.match(script, /Davetle başlayan/);
   assert.match(script, /Son 24 saatte başlayan projeler/);
+});
+
+test("admin counts exclude Stripe test payments from sales and open orders, not project activity", () => {
+  const { sql } = fakeDesk();
+  const now = Date.now();
+  const test = { id: "a1b2c3-000000000001", key: "1".repeat(48) };
+  const live = { id: "a1b2c3-000000000002", key: "2".repeat(48) };
+  for (const project of [test, live]) createStudioProject(sql, { ...project, now });
+  useStudioPrompt(sql, test.id, test.key, { free: FREE_PROMPTS, paid: PAID_PROMPTS, now });
+  const before = studioStats(sql, { now });
+  const order = { plan: "diy", social: "", email: "kunde@example.com", amount: 3990, now };
+  markStudioPaid(sql, test.id, { ...order, checkoutId: "cs_test_checkout123" });
+  assert.deepEqual(studioStats(sql, { now }), before);
+  markStudioPaid(sql, live.id, { ...order, checkoutId: "cs_live_checkout123" });
+  assert.deepEqual(studioStats(sql, { now }), { ...before, paid: 1, openOrders: 1 });
+  assert.equal(studioProject(sql, test.id, test.key).status, "paid");
+  // A legacy order with no checkout information still counts.
+  sql.exec("UPDATE projects SET checkout = '' WHERE id = ?", live.id);
+  assert.deepEqual(studioStats(sql, { now }), { ...before, paid: 1, openOrders: 1 });
 });
 
 test("sign-in by e-mail link: saves the projects, opens them on another device, signs out", async () => {

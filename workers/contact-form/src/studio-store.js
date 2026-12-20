@@ -41,6 +41,9 @@ export const STUDIO_TABLES = `
   CREATE TABLE IF NOT EXISTS studio_logins (
     hash TEXT PRIMARY KEY, kind TEXT NOT NULL, email TEXT NOT NULL, project_id TEXT NOT NULL DEFAULT '', expires_at INTEGER NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS studio_login_after (
+    hash TEXT PRIMARY KEY REFERENCES studio_logins(hash) ON DELETE CASCADE, data TEXT NOT NULL
+  );
   CREATE TABLE IF NOT EXISTS studio_invites (
     hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL, project_id TEXT UNIQUE
   );
@@ -226,14 +229,15 @@ export function studioOrders(sql, limit = 300) {
 /**
  * The dashboard counts stored projects. A project can start with an AI step, an invitation, or a checkout.
  * A draft is counted once a version has been saved. Free projects expire after FREE_KEEP_DAYS of inactivity.
+ * Stripe test projects still count as activity, but never as sales or open customer orders.
  */
 export function studioStats(sql, { free = 3, now = Date.now() } = {}) {
   const r = sql
     .exec(
       `SELECT COUNT(*) AS projects, COALESCE(SUM(prompts), 0) AS prompts,
          COALESCE(SUM(status = 'free' AND prompts >= CASE WHEN i.project_id IS NULL THEN ? ELSE ? END), 0) AS locked,
-         COALESCE(SUM(status NOT IN ('free', 'refunded')), 0) AS paid,
-         COALESCE(SUM(status IN ('paid', 'submitted', 'in_progress')), 0) AS openOrders,
+         COALESCE(SUM(status NOT IN ('free', 'refunded') AND customerOrder), 0) AS paid,
+         COALESCE(SUM(status IN ('paid', 'submitted', 'in_progress') AND customerOrder), 0) AS openOrders,
          COALESCE(SUM(i.project_id IS NOT NULL), 0) AS invited,
          COALESCE(SUM(created_at >= ?), 0) AS day, COALESCE(SUM(created_at >= ?), 0) AS week,
          COALESCE(SUM(created_at >= ?), 0) AS month,
@@ -241,7 +245,12 @@ export function studioStats(sql, { free = 3, now = Date.now() } = {}) {
          COALESCE(SUM(CASE WHEN created_at >= ? AND json_valid(state)
            THEN json_array_length(state, '$.versions') > 0 ELSE 0 END), 0) AS dayDrafts,
          (SELECT COUNT(*) FROM studio_owners) AS saved
-       FROM projects LEFT JOIN studio_invites i ON i.project_id = projects.id`,
+       FROM (
+         SELECT id, status, prompts, created_at, state,
+           COALESCE(CASE WHEN json_valid(checkout) THEN json_extract(checkout, '$.id') END, '')
+             NOT GLOB 'cs_test_*' AS customerOrder
+         FROM projects
+       ) p LEFT JOIN studio_invites i ON i.project_id = p.id`,
       free, INVITE_PROMPTS, now - DAY, now - 7 * DAY, now - 30 * DAY, now - DAY, now - DAY,
     )
     .toArray()[0];
@@ -411,17 +420,23 @@ export function cleanStudioProjects(sql, now = Date.now()) {
 
 // ---------- saving projects under an e-mail address, signing in with a link ----------
 
-/** A sign-in link (kind "link", once) or session (kind "session"); `projectId` is the project the link was asked for from. */
-export function saveStudioLogin(sql, { hash, kind, email, projectId = "", expiresAt }) {
+/** Only a one-time link carries a destination. Consuming or expiring the link also removes that destination. */
+export function saveStudioLogin(sql, { hash, kind, email, projectId = "", expiresAt, after = null }) {
   sql.exec("INSERT OR REPLACE INTO studio_logins (hash, kind, email, project_id, expires_at) VALUES (?, ?, ?, ?, ?)", hash, kind, email, projectId, expiresAt);
+  if (kind === "link" && after) sql.exec("INSERT INTO studio_login_after (hash, data) VALUES (?, ?)", hash, JSON.stringify(after));
   return true;
 }
 
-/** Uses a sign-in link once: {email, projectId} while it is valid, else null. */
+/** Uses a sign-in link once: {email, projectId, after?} while it is valid, else null. */
 export function useStudioLink(sql, hash, now = Date.now()) {
-  const r = sql.exec("SELECT email, project_id, expires_at FROM studio_logins WHERE hash = ? AND kind = 'link'", hash).toArray()[0];
+  const r = sql.exec(
+    `SELECT l.email, l.project_id, l.expires_at, a.data
+     FROM studio_logins l LEFT JOIN studio_login_after a ON a.hash = l.hash
+     WHERE l.hash = ? AND l.kind = 'link'`, hash,
+  ).toArray()[0];
   sql.exec("DELETE FROM studio_logins WHERE hash = ? AND kind = 'link'", hash);
-  return r && r.expires_at > now ? { email: r.email, projectId: r.project_id } : null;
+  if (!r || r.expires_at <= now) return null;
+  return { email: r.email, projectId: r.project_id, ...(r.data ? { after: parse(r.data) } : {}) };
 }
 
 /** The address of a valid session, else null. */

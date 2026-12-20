@@ -89,15 +89,18 @@
     };
   }
 
-  function analyticsUrl(value) {
+  function analyticsUrl(value, referrer) {
     if (!value) return '';
     var url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
     url.hash = '';
-    if (/^\/website-studio(?:\.html|\/)?$/.test(url.pathname)) {
-      // The Studio URL can contain a project link, checkout session or customer website.
+    var studio = /^\/website-studio(?:\.html|\/)?$/;
+    if (studio.test(url.pathname) || (referrer && studio.test(window.location.pathname))) {
+      // Keep attribution, but never include a project token, invitation, callback or customer URL.
+      if (referrer && url.origin !== window.location.origin) return url.origin + '/';
       var campaign = /^(utm_(source|medium|campaign|id|term|content|source_platform|creative_format|marketing_tactic)|gclid|dclid|gbraid|wbraid|gclsrc|gad_source|gad_campaignid)$/;
-      Array.from(url.searchParams.keys()).forEach(function (name) {
-        if (!campaign.test(name)) url.searchParams.delete(name);
+      Array.from(url.searchParams.entries()).forEach(function (entry) {
+        if (!campaign.test(entry[0]) || !/^[\p{L}\p{N}_+ .~-]{1,256}$/u.test(entry[1])) url.searchParams.delete(entry[0]);
       });
     }
     return url.href;
@@ -107,7 +110,7 @@
     if (!id || state.configured[id]) return;
     state.configured[id] = true;
     var location = analyticsUrl(window.location.href);
-    var referrer = analyticsUrl(document.referrer);
+    var referrer = analyticsUrl(document.referrer, true);
     var context = {};
     if (location) context.page_location = location;
     if (referrer) context.page_referrer = referrer;
@@ -115,6 +118,7 @@
   }
 
   function start(choice) {
+    var analyticsEnabled = !state.analytics && choice.analytics;
     state.analytics = choice.analytics;
     state.marketing = choice.marketing;
     var adsReady = choice.marketing && ADS_ID;
@@ -144,6 +148,8 @@
 
     if (choice.analytics) configure(GA_ID);
     if (adsReady) configure(ADS_ID);
+    // Let an already visible Studio report its current view. Never replay actions from before consent.
+    if (analyticsEnabled && document.dispatchEvent) document.dispatchEvent(new Event('nd:analytics-enabled'));
   }
 
   function deleteGoogleCookies() {
@@ -163,7 +169,9 @@
     var withdrawn = (state.analytics && !choice.analytics) || (state.marketing && !choice.marketing);
     saveConsent(choice);
     if (withdrawn) {
-      // Remove what Google already stored and reload, so no Google script keeps running.
+      // Stop pending Studio callbacks from tracking before the reload finishes.
+      state.analytics = false;
+      state.marketing = false;
       if (state.loaded) gtag('consent', 'update', consentState(choice));
       deleteGoogleCookies();
       window.location.reload();
@@ -179,10 +187,53 @@
     if (state.marketing && ADS_ID && ADS_LEAD_LABEL) gtag('event', 'conversion', { send_to: ADS_ID + '/' + ADS_LEAD_LABEL });
   };
 
+  var studioEvents = [
+    'studio_ready', 'studio_path_selected', 'studio_invite_view', 'studio_invite_result',
+    'studio_import_start', 'studio_import_result', 'studio_create_click', 'studio_validation',
+    'studio_generation_start', 'studio_first_content', 'studio_preview_visible', 'studio_generation_error',
+    'studio_save_error', 'studio_saved', 'studio_packages_view', 'studio_login_required',
+    'studio_login_return', 'studio_help_open', 'studio_checkout_error', 'studio_draft_created',
+    'sign_up', 'begin_checkout', 'purchase',
+  ];
+  var studioFields = {
+    path: ['renew', 'new'],
+    result: ['success', 'error'],
+    mode: ['create', 'part', 'edit'],
+    plan: ['diy', 'service'],
+    reason: [
+      'empty', 'short', 'consent', 'url', 'rate', 'blocked', 'not_html', 'network', 'invalid',
+      'unavailable', 'daily', 'free_ip', 'locked', 'paid_limit', 'ai_disabled', 'other_project',
+      'timeout', 'preview', 'save', 'payment_pending', 'signed_out', 'other_account', 'payment_off', 'unknown',
+    ],
+  };
+
+  // Copy only known values. Raw errors, URLs, credentials and text entered in the Studio stay out of GA4.
+  function studioDetails(name, data) {
+    var details = { send_to: GA_ID };
+    if (name === 'sign_up') {
+      if (['email_link', 'email_password', 'google'].indexOf(data.method) !== -1) details.method = data.method;
+    } else if (name === 'begin_checkout' || name === 'purchase') {
+      var item = Array.isArray(data.items) && data.items[0];
+      if (data.currency === 'EUR') details.currency = 'EUR';
+      if (Number.isFinite(data.value)) details.value = data.value;
+      if (item && ['studio-diy', 'studio-service', 'studio-diy-social', 'studio-service-social'].indexOf(item.item_id) !== -1 && Number.isFinite(item.price)) {
+        details.items = [{ item_id: item.item_id, item_name: 'Website-Studio', price: item.price, quantity: 1 }];
+      }
+      if (name === 'purchase') {
+        if (typeof data.transaction_id === 'string' && /^studio-[a-f0-9]{32}$/.test(data.transaction_id)) details.transaction_id = data.transaction_id;
+        if (Number.isFinite(data.tax)) details.tax = data.tax;
+      }
+    } else {
+      Object.keys(studioFields).forEach(function (key) {
+        if (studioFields[key].indexOf(data[key]) !== -1) details[key] = data[key];
+      });
+    }
+    return details;
+  }
+
   window.ndTrackStudio = function (name, parameters, beforeNavigation) {
-    if (!state.loaded || !state.analytics) return;
-    if (['studio_draft_created', 'sign_up', 'begin_checkout', 'purchase'].indexOf(name) === -1) return;
-    var details = Object.assign({}, parameters, { send_to: GA_ID });
+    if (!state.loaded || !state.analytics || studioEvents.indexOf(name) === -1) return;
+    var details = studioDetails(name, parameters || {});
     if (!beforeNavigation) {
       gtag('event', name, details);
       return;
@@ -199,7 +250,7 @@
   };
 
   function trackContactClick(event) {
-    if (!state.loaded || !state.analytics) return;
+    if (!state.loaded || !state.analytics || event.defaultPrevented) return;
     var link = event.target.closest && event.target.closest('a[href^="tel:"], a[href^="mailto:"]');
     if (!link) return;
     var method = link.getAttribute('href').indexOf('tel:') === 0 ? 'phone' : 'email';
@@ -305,7 +356,8 @@
     // A consent given before marketing was added only covers Google Analytics: ask again.
     if (!consent || consent.outdated) showBanner(false);
 
-    document.addEventListener('click', trackContactClick, true);
+    // Wait for links that open an on-page form instead of the visitor's mail app.
+    document.addEventListener('click', trackContactClick);
 
     var settingsButtons = document.querySelectorAll('[data-cookie-settings]');
     for (var i = 0; i < settingsButtons.length; i++) {

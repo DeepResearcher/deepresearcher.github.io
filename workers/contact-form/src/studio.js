@@ -10,6 +10,7 @@
 // Every AI call passes limits counted in the SupportDesk Durable Object: per hashed IP address and hour,
 // per project (FREE_PROMPTS before payment, when payment is on), and for free prompts in total per day
 // (STUDIO_DAILY_LIMIT) and per IP address and day.
+import { extractHtml } from "../../../website-studio-core.mjs";
 import { desk } from "./desk.js";
 import { MAX_PAGE_HTML, MAX_PART_HTML, stripDesign } from "./studio-html.js";
 import { handleStudioAccount } from "./studio-account.js";
@@ -113,43 +114,89 @@ export function readStudioRequest(body) {
 }
 
 /** The text in one server-sent event of Workers AI (old "response" or OpenAI-style deltas); never reasoning. */
-export function eventText(data) {
+export function eventText(data, strict = false) {
   if (!data || data === "[DONE]") return "";
+  let value;
   try {
-    const value = JSON.parse(data);
-    if (typeof value.response === "string") return value.response;
-    const choice = value.choices?.[0];
-    if (typeof choice?.delta?.content === "string") return choice.delta.content;
-    if (typeof choice?.text === "string") return choice.text;
+    value = JSON.parse(data);
   } catch {
+    if (strict) throw new Error("Invalid AI stream event");
     return "";
   }
+  const choice = value?.choices?.[0];
+  if (strict && (value?.error || value?.errors?.length || value?.success === false ||
+    ["length", "content_filter", "error"].includes(choice?.finish_reason ?? value?.finish_reason))) {
+    throw new Error("Incomplete AI stream");
+  }
+  if (typeof value?.response === "string") return value.response;
+  if (typeof choice?.delta?.content === "string") return choice.delta.content;
+  if (typeof choice?.text === "string") return choice.text;
   return "";
 }
 
-/** Turns the model's server-sent events into a plain text stream of its answer. */
-export function textStream(sse) {
+/** Apply the editor's minimum size to pages, not to short replacements like a heading. */
+function usableAnswer(answer, input) {
+  const html = stripDesign(extractHtml(answer)).replace(/<!--[\s\S]*?-->/g, "").trim();
+  if (!/<[a-z][\w-]*\b[^>]*>/i.test(html) || !html.endsWith(">")) return false;
+  if (input.mode === "part") return input.page.length - input.html.length + html.length <= MAX_PAGE_HTML;
+  const content = html.replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, "");
+  return html.length >= 40 && html.length <= MAX_PAGE_HTML && /<\/[a-z][\w-]*\s*>/i.test(content)
+    && Boolean(visibleText(content).trim() || /<(?:img|svg)\b/i.test(content));
+}
+
+/**
+ * Stream each delta immediately. The optional v1 terminator lets the editor distinguish a complete
+ * answer from a partial response even when a proxy turns a failed connection into a clean EOF.
+ * The server settles a failed reservation before the browser can refresh the project's balance.
+ */
+export function textStream(sse, delivery) {
+  const reader = sse.getReader();
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let buffer = "";
-  return sse.pipeThrough(new TransformStream({
-    transform(chunk, controller) {
-      buffer += decoder.decode(chunk, { stream: true });
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop();
-      for (const line of lines) {
-        if (!line.startsWith("data:")) continue;
-        const text = eventText(line.slice(5).trim());
-        if (text) controller.enqueue(encoder.encode(text));
+  let answer = "";
+  let cancelled = false;
+  return new ReadableStream({
+    async pull(controller) {
+      try {
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (cancelled) return;
+          buffer += decoder.decode(value, { stream: !done });
+          const lines = buffer.split(/\r?\n/);
+          buffer = done ? "" : lines.pop();
+          let chunk = "";
+          for (const line of lines) {
+            if (delivery && /^event:\s*error\s*$/i.test(line)) throw new Error("AI stream error");
+            if (line.startsWith("data:")) chunk += eventText(line.slice(5).trim(), Boolean(delivery));
+          }
+          if (delivery) {
+            answer += chunk;
+            if (answer.length > MAX_PAGE_HTML + 4000 || (done && !usableAnswer(answer, delivery.input))) {
+              throw new Error("Unusable AI answer");
+            }
+          }
+          if (chunk) controller.enqueue(encoder.encode(chunk));
+          if (done) {
+            if (delivery?.marker) controller.enqueue(encoder.encode("\n<!--nd-studio:done-->"));
+            controller.close();
+          }
+          if (done || chunk) return;
+        }
+      } catch (error) {
+        if (cancelled) return;
+        reader.cancel().catch(() => {});
+        await delivery?.refund();
+        if (cancelled) return;
+        if (delivery?.marker) controller.close();
+        else controller.error(error);
       }
     },
-    flush(controller) {
-      if (buffer.startsWith("data:")) {
-        const text = eventText(buffer.slice(5).trim());
-        if (text) controller.enqueue(encoder.encode(text));
-      }
+    async cancel(reason) {
+      cancelled = true;
+      await Promise.all([delivery?.refund(), reader.cancel(reason).catch(() => {})]);
     },
-  }));
+  });
 }
 
 async function withinHour(request, env) {
@@ -190,7 +237,7 @@ export function frameHtml(design = "") {
 <meta name="robots" content="noindex, nofollow">
 <title>Vorschau · NARLI DIGITAL Website-Studio</title>
 <script src="/assets/website-studio/tailwind-browser-4.3.5.js"></script>
-<script type="module" src="/website-studio-frame.mjs?v=2"></script>
+<script type="module" src="/website-studio-frame.mjs?v=3"></script>
 </head>
 <body>${design ? stripDesign(design) : ""}</body>
 </html>`;
@@ -272,25 +319,32 @@ export async function handleStudio(request, env, allowedOrigins, ctx, deps) {
   const charge = await chargePrompt(request, env);
   const cookie = charge.cookie ? { "Set-Cookie": charge.cookie } : {};
   if (charge.error) return json({ error: charge.error }, charge.status, cookie);
-  const refund = () => desk(env).refundStudioPrompt(charge.token.id);
-  if (!charge.paid) {
-    const limit = await withinFreeLimits(request, env, charge.invited);
-    if (limit !== "ok") {
-      await refund();
-      return json({ error: limit }, limit === "free_ip" ? 402 : 429, { ...cookie, ...(limit === "daily" ? { "Retry-After": "3600" } : {}) });
+  // A cancelled request can race an upstream error. They refer to the same reserved step.
+  let refunding;
+  const refund = () => {
+    if (!refunding) {
+      refunding = Promise.resolve().then(() => desk(env).refundStudioPrompt(charge.token.id));
+      ctx?.waitUntil?.(refunding);
     }
-  }
+    return refunding;
+  };
 
   try {
+    if (!charge.paid) {
+      const limit = await withinFreeLimits(request, env, charge.invited);
+      if (limit !== "ok") {
+        await refund();
+        return json({ error: limit }, limit === "free_ip" ? 402 : 429, { ...cookie, ...(limit === "daily" ? { "Retry-After": "3600" } : {}) });
+      }
+    }
     const images = studioImages(input);
     const stream = await runModel(env, prompts(input, images), input.mode);
-    if (!(stream instanceof ReadableStream)) {
-      await refund();
-      return json({ error: "unavailable" }, 502, cookie);
-    }
-    return new Response(textStream(stream), {
+    if (!(stream instanceof ReadableStream)) throw new Error("AI returned no stream");
+    const marker = request.headers.get("X-Studio-Stream") === "v1";
+    return new Response(textStream(stream, { input, marker, refund }), {
       headers: {
         "Content-Type": "text/plain; charset=utf-8", "X-Content-Type-Options": "nosniff", ...NO_STORE, ...cookie,
+        ...(marker ? { "X-Studio-Stream": "v1" } : {}),
         ...(charge.left == null ? {} : { "X-Studio-Left": String(charge.left) }),
         // The project this step was counted for: the tab sends it back with every request (see otherProject).
         "X-Studio-Project": charge.token.id,

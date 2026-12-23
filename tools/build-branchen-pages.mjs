@@ -29,6 +29,8 @@ const cspMeta = readFileSync(join(root, "website-erstellen-lassen.html"), "utf8"
   .trim();
 
 // ---------- the sectors ----------
+// Every sector has title, description, h1, lead, card, needs and faq. Optional, for sectors with more to say:
+// needsTitle, example (a real studio draft), trades, local, legal, checklist, costTitle (adds the cost table).
 
 const sectors = [
   {
@@ -57,9 +59,9 @@ const sectors = [
     key: "handwerk",
     slug: "website-fuer-handwerker",
     name: "Handwerker",
-    title: "Website für Handwerker: Entwurf kostenlos, online ab 39,90 €",
-    description: "Website für Ihren Handwerksbetrieb mit Leistungen, Einsatzgebiet, Referenzen und Kontakt. Entwurf kostenlos im Website-Studio erstellen, online ab 39,90 €.",
-    h1: "Die Website für Ihren Handwerksbetrieb. Ohne Baukasten und ohne Wochenendarbeit.",
+    title: "Website für Handwerker erstellen: Kosten, Inhalte, Ablauf",
+    description: "Was auf die Homepage eines Handwerksbetriebs gehört, was sie kostet und wie Sie in wenigen Minuten zum ersten Entwurf kommen. Entwurf kostenlos, online ab 39,90 €.",
+    h1: "Website für Handwerker: ohne Baukasten und ohne Wochenendarbeit.",
     lead: "Ob Elektro, Sanitär, Malerei oder Tischlerei: Kunden wollen schnell sehen, was Sie machen, wo Sie arbeiten und wie sie Sie erreichen. Beschreiben Sie Ihren Betrieb im Website-Studio, und die KI entwirft daraus Ihre Seite.",
     card: ["Leistungen", "Einsatzgebiet", "Fotos von Referenzen", "Telefon und E-Mail", "Meisterbetrieb und Qualifikationen"],
     needs: [
@@ -70,18 +72,53 @@ const sectors = [
       ["Qualifikationen", "Meisterbetrieb, Innung, Zertifizierungen: was auf Sie zutrifft, auf einen Blick."],
       ["Für das Smartphone gemacht", "Wer einen Handwerker sucht, sucht oft unterwegs. Ihre Seite passt sich jedem Gerät an."],
     ],
+    needsTitle: "Das gehört auf die Homepage eines Handwerksbetriebs.",
+    trades: {
+      title: "Jedes Gewerk braucht andere Inhalte.",
+      intro: "Ein Dachdecker wird anders gesucht als eine Tischlerei. Diese Angaben helfen Ihren Kunden am schnellsten weiter.",
+      items: [
+        ["Website für Elektriker", "Installation, Zählerschrank, Wallbox, Photovoltaik und E-Check. Sagen Sie dazu, ob Sie einen Notdienst anbieten und in welchen Zeiten."],
+        ["Website für Sanitär, Heizung und Klima", "Wartung, Heizungstausch und Badsanierung getrennt zeigen. Notfallnummer ganz oben, dazu die Marken und Systeme, die Sie betreuen."],
+        ["Website für Maler", "Innenanstrich, Fassade, Tapeten, Böden. Hier überzeugen Bilder: zwei oder drei Räume oder Fassaden vorher und nachher."],
+        ["Website für Tischler und Schreiner", "Möbel nach Maß, Türen, Fenster, Treppen. Zeigen Sie einzelne Stücke mit Holzart und einem Satz zur Aufgabe."],
+        ["Website für Dachdecker", "Neueindeckung, Reparatur, Dämmung, Dachfenster. Wichtig sind das Einsatzgebiet und was nach einem Sturmschaden zu tun ist."],
+        ["Website für Garten- und Landschaftsbau", "Pflaster, Terrassen, Bepflanzung und Pflege. Nennen Sie, was Sie dauerhaft betreuen und was Sie einmalig bauen."],
+      ],
+    },
+    local: {
+      title: "Damit Kunden aus Ihrer Region Sie finden.",
+      intro: "Die meisten suchen Beruf und Ort zusammen, zum Beispiel „Elektriker Cottbus“. Eine Website ist dafür die Grundlage, aber keine Garantie für einen Platz ganz oben.",
+      items: [
+        ["Gewerk und Ort in die Überschrift", "„Elektroinstallation in Cottbus und Umgebung“ sagt mehr als „Herzlich willkommen“."],
+        ["Orte beim Namen nennen", "Listen Sie die Orte auf, in die Sie wirklich fahren. Wer dort wohnt, erkennt sofort, dass Sie zuständig sind."],
+        ["Google-Unternehmensprofil verbinden", "Tragen Sie dort Ihre Website ein und achten Sie darauf, dass Name, Adresse und Telefonnummer überall gleich sind."],
+        ["Zufriedene Kunden um eine Bewertung bitten", "Am besten direkt nach der Abnahme und immer nur echte Kunden."],
+      ],
+    },
+    legal: {
+      title: "Worauf Handwerksbetriebe rechtlich achten.",
+      items: [
+        ["Impressum", "Neben Name, Anschrift und Kontakt kommen je nach Beruf weitere Angaben dazu, etwa die gesetzliche Berufsbezeichnung (§ 5 DDG). Bei zulassungspflichtigen Handwerken wird empfohlen, auch die zuständige Handwerkskammer zu nennen."],
+        ["Fotos von Aufträgen", "Fragen Sie Ihre Kunden, bevor Sie Bilder aus Wohnungen oder von Häusern zeigen. Für Fotos von Mitarbeitenden brauchen Sie in der Regel deren Einwilligung."],
+        ["Titel und Siegel", "Meisterbetrieb, Innung oder Herstellerzertifikat nur nennen, wenn es aktuell auf Ihren Betrieb zutrifft."],
+      ],
+    },
+    costTitle: "Was kostet eine Website für Handwerker?",
+    checklist: ["Leistungen in Stichworten", "Orte, in denen Sie arbeiten", "Telefonnummer, E-Mail und Bürozeiten", "Drei bis sechs eigene Fotos von Aufträgen", "Logo, falls vorhanden", "Angaben für das Impressum"],
     faq: [
       ["Ich habe kaum Zeit. Geht das trotzdem?", "Ja. Die Beschreibung dauert ein paar Minuten. Mit dem Paket „Wir gestalten für Sie“ übernehmen wir die Gestaltung auf Basis Ihres Entwurfs."],
-      ["Kann ich ein Anfrageformular oder einen Angebotsrechner haben?", "Die einseitige Website zeigt Telefon und E-Mail zum Antippen. Formulare mit Datenbank, Rechner oder Online-Buchung gehören zu unserem Website-Service."],
+      ["Kann ich ein Anfrageformular oder einen Angebotsrechner haben?", "Ein einfaches Kontaktformular ist in beiden Paketen enthalten; die Nachrichten kommen per E-Mail bei Ihnen an. Ein Angebotsrechner, Formulare mit Datenbank oder eine Online-Buchung gehören zu unserem Website-Service."],
+      ["Reicht nicht mein Google-Eintrag?", "Der Eintrag ist wichtig, zeigt aber nur wenig: Name, Telefon, Bewertungen, ein paar Bilder. Auf Ihrer Website erklären Sie Ihre Leistungen, zeigen Referenzen und bestimmen selbst, was dort steht. Am besten verbinden Sie beides."],
+      ["Ich habe schon eine Website. Lohnt sich eine neue?", "Prüfen Sie sie auf dem Smartphone: Sind Leistungen, Orte und Telefonnummer sofort zu sehen und noch aktuell? Falls nicht, können Sie im Website-Studio die Adresse Ihrer Seite angeben und mit deren Inhalten einen neuen Entwurf beginnen."],
     ],
   },
   {
     key: "physio",
     slug: "website-fuer-physiotherapeuten",
     name: "Physiotherapeuten",
-    title: "Website für Physiotherapie-Praxen: Entwurf kostenlos, online ab 39,90 €",
-    description: "Website für Ihre Physiotherapie-Praxis mit Leistungen, Kassen und Privat, Öffnungszeiten und Anfahrt. Entwurf kostenlos im Website-Studio erstellen, online ab 39,90 €.",
-    h1: "Die Website für Ihre Physiotherapie-Praxis. Sachlich, freundlich und schnell online.",
+    title: "Website für Physiotherapie-Praxis: Kosten, Inhalte, Beispiel",
+    description: "Was auf die Website einer Physiotherapie-Praxis gehört, was sie kostet und worauf Sie rechtlich achten. Mit Beispiel. Entwurf kostenlos, online ab 39,90 €.",
+    h1: "Website für Ihre Physiotherapie-Praxis: sachlich, freundlich, schnell online.",
     lead: "Patientinnen und Patienten suchen eine Praxis in der Nähe, die ihr Rezept annimmt und Termine frei hat. Beschreiben Sie Ihre Praxis im Website-Studio in ein paar Sätzen, und die KI entwirft daraus Ihre Seite.",
     card: ["Leistungen verständlich erklärt", "Kassen, Privat und Selbstzahler", "Öffnungszeiten und Termine", "Barrierefreiheit und Anfahrt", "Ihr Team"],
     needs: [
@@ -92,9 +129,40 @@ const sectors = [
       ["Team und Schwerpunkte", "Fortbildungen und Schwerpunkte zeigen, wofür Ihre Praxis steht."],
       ["Hausbesuche", "Wenn Sie Hausbesuche anbieten, steht es deutlich auf der Seite, mit Ihrem Einzugsgebiet."],
     ],
+    needsTitle: "Das gehört auf die Website einer Physiotherapie-Praxis.",
+    example: {
+      image: "assets/branchen/beispiel-physiotherapie.webp",
+      width: 980,
+      height: 580,
+      alt: "Startseite einer Physiotherapie-Praxis: Überschrift „In Bewegung kommen – ruhig und gut begleitet“, Knöpfe „Termin anfragen“ und „Leistungen ansehen“, daneben ein heller Übungsraum",
+      caption: "Erster Entwurf aus dem Website-Studio. Die Praxis ist erfunden, das Bild ein Platzhalter für Ihre eigenen Fotos.",
+    },
+    local: {
+      title: "Damit Patienten aus Ihrer Nähe Sie finden.",
+      intro: "Gesucht wird meist nach Physiotherapie und Ort oder Stadtteil. Eine Website ist dafür die Grundlage, aber keine Garantie für einen Platz ganz oben.",
+      items: [
+        ["Ort und Stadtteil in die Überschrift", "„Physiotherapie in Berlin-Mitte“ sagt mehr als „Herzlich willkommen in unserer Praxis“."],
+        ["Behandlungen beim Namen nennen", "Viele suchen nach dem, was auf dem Rezept steht: Krankengymnastik, manuelle Therapie, manuelle Lymphdrainage. Schreiben Sie die Begriffe aus."],
+        ["Google-Unternehmensprofil verbinden", "Tragen Sie dort Ihre Website ein und halten Sie Name, Adresse, Telefonnummer und Sprechzeiten überall gleich."],
+        ["Freie Termine und Wartezeit ansprechen", "Ein ehrlicher Satz dazu, wie schnell Neupatienten einen Termin bekommen, spart Ihnen viele Anrufe."],
+      ],
+    },
+    legal: {
+      title: "Worauf Praxen rechtlich achten.",
+      items: [
+        ["Keine Heilversprechen", "Das Heilmittelwerbegesetz verbietet irreführende Werbung, etwa den Eindruck, ein Behandlungserfolg sei sicher. Beschreiben Sie, was Sie tun, nicht was garantiert dabei herauskommt."],
+        ["Impressum", "Physiotherapeut ist eine geschützte Berufsbezeichnung. Bei solchen Berufen gehören weitere Angaben ins Impressum, etwa die gesetzliche Berufsbezeichnung und der Staat, der sie verliehen hat (§ 5 DDG)."],
+        ["Gesundheitsdaten", "Diagnosen, Befunde und Rezepte sind besonders geschützte Daten. Bitten Sie auf der Seite und im Kontaktformular nur um einen Terminwunsch, nicht um medizinische Angaben."],
+        ["Fotos", "Zeigen Sie Patientinnen, Patienten und Ihr Team nur mit deren Einwilligung. Räume und Geräte sind eine gute Alternative."],
+      ],
+    },
+    costTitle: "Was kostet eine Website für eine Physiotherapie-Praxis?",
+    checklist: ["Leistungen und Schwerpunkte", "Kassen, Privat, Selbstzahler", "Sprechzeiten und Telefonnummer", "Hinweise zu Aufzug, Eingang und Parkplätzen", "Eigene Fotos von Praxis und Team", "Angaben für das Impressum"],
     faq: [
       ["Was gilt für Werbung einer Praxis?", "Für Gesundheitsleistungen gilt das Heilmittelwerbegesetz (HWG). Ihre Seite beschreibt die Leistungen deshalb sachlich und ohne Heilversprechen. Die Texte prüfen Sie vor der Veröffentlichung."],
       ["Kann ich eine Stellenanzeige ergänzen?", "Ja. Im Studio genügt ein Satz wie „Füge eine Stellenanzeige für Physiotherapeut (m/w/d) hinzu“, und die KI ergänzt den Abschnitt."],
+      ["Können Patienten online einen Termin buchen?", "Wenn Sie schon ein Buchungssystem nutzen, verlinken wir es mit einem deutlichen Button. Ein eigenes Buchungssystem ist in den Paketen nicht enthalten; das übernimmt unser Website-Service."],
+      ["Reicht eine einzelne Seite für eine Praxis?", "Für viele Praxen ja: Leistungen, Sprechzeiten, Team und Anfahrt passen gut auf eine Seite, und auf dem Smartphone scrollt man ohnehin lieber, als Menüs zu öffnen. Mehrere Seiten oder Sprachen übernimmt unser Website-Service."],
     ],
   },
   {
@@ -176,8 +244,17 @@ const commonFaq = [
 ];
 
 const plans = [
-  { name: "Selbst gestalten", price: "39,90 €", cents: "39.90", text: "Sie gestalten Ihre Website im Studio fertig, wir veröffentlichen sie.", items: ["Statische einseitige Website", "Website-Studio freigeschaltet", "Veröffentlichung durch NARLI DIGITAL", "1 Jahr Hosting inklusive"] },
-  { name: "Wir gestalten für Sie", price: "89,90 €", cents: "89.90", text: "Sie schicken uns Ihren Entwurf, wir gestalten die Website fertig.", items: ["Statische einseitige Website", "Gestaltung durch NARLI DIGITAL auf Basis Ihres Entwurfs", "Veröffentlichung durch NARLI DIGITAL", "1 Jahr Hosting inklusive"] },
+  { name: "Selbst gestalten", price: "39,90 €", cents: "39.90", text: "Sie gestalten Ihre Website im Studio fertig, wir veröffentlichen sie.", items: ["Statische einseitige Website mit einfachem Kontaktformular", "Website-Studio freigeschaltet", "Veröffentlichung durch NARLI DIGITAL", "1 Jahr Hosting inklusive"] },
+  { name: "Wir gestalten für Sie", price: "89,90 €", cents: "89.90", text: "Sie schicken uns Ihren Entwurf, wir gestalten die Website fertig.", items: ["Statische einseitige Website mit einfachem Kontaktformular", "Gestaltung durch NARLI DIGITAL auf Basis Ihres Entwurfs", "Veröffentlichung durch NARLI DIGITAL", "1 Jahr Hosting inklusive"] },
+];
+
+// What the customer pays in total, for the sectors with a costTitle. Renewal price: AGB, "Hosting".
+const costs = [
+  ["Entwurf im Website-Studio", "0 €", "Drei KI-Schritte, ohne Anmeldung"],
+  ["Paket „Selbst gestalten“", "39,90 € einmalig", "Mit Veröffentlichung und 12 Monaten Hosting"],
+  ["Paket „Wir gestalten für Sie“", "89,90 € einmalig", "Mit Gestaltung, Veröffentlichung und 12 Monaten Hosting"],
+  ["Hosting ab dem zweiten Jahr", "49,90 € für 12 Monate", "Nur wenn Sie verlängern, nicht automatisch"],
+  ["Domain", "nicht enthalten", "Sie nutzen eine vorhandene; eine neue richten wir auf Anfrage gegen Aufpreis ein"],
 ];
 
 // ---------- page parts ----------
@@ -213,11 +290,11 @@ function head({ title, description, path, jsonLd }) {
   <link rel="stylesheet" href="enhancements.css?v=20260724-landing-1">
   <link rel="stylesheet" href="redesign.css">
   <link rel="stylesheet" href="landing-pages.css?v=20260724-1">
-  <link rel="stylesheet" href="webservice.css?v=20261113-2">
+  <link rel="stylesheet" href="webservice.css?v=20261223-1">
   <link rel="stylesheet" href="cookie-consent.css?v=20261115-1">
   <link rel="stylesheet" href="light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="support-chat.css?v=20261130-1">
-  <link rel="stylesheet" href="branchen.css?v=1">
+  <link rel="stylesheet" href="branchen.css?v=2">
   <script src="branchen.js?v=1" defer></script>
   <script src="cookie-consent.js?v=20261115-2" defer></script>
   <script src="support-chat.js?v=20261130-1" defer></script>
@@ -278,6 +355,48 @@ const footer = `  <footer class="site-footer">
 const studioLink = (key) => `/website-studio?branche=${key}`;
 const list = (items) => items.map((item) => `<li>${escapeHtml(item)}</li>`).join("");
 
+// The optional sections. They return "" for sectors without the data.
+const cards = (items) => items.map(([title, text]) => `<article class="sector-point"><h3>${escapeHtml(title)}</h3><p>${escapeHtml(text)}</p></article>`).join("\n          ");
+
+const pointSection = (id, kicker, data, note = "") => (data ? `
+    <section class="section section-light" id="${id}">
+      <div class="container">
+        <div class="section-heading compact">
+          <span class="section-kicker">${kicker}</span>
+          <h2>${escapeHtml(data.title)}</h2>${data.intro ? `
+          <p>${escapeHtml(data.intro)}</p>` : ""}
+        </div>
+        <div class="sector-points">
+          ${cards(data.items)}
+        </div>${note ? `
+        <p class="sector-hub-note">${note}</p>` : ""}
+      </div>
+    </section>
+` : "");
+
+const exampleFigure = (example) => (example ? `
+        <figure class="sector-example">
+          <img src="${example.image}" width="${example.width}" height="${example.height}" loading="lazy" alt="${escapeHtml(example.alt)}">
+          <figcaption>${escapeHtml(example.caption)}</figcaption>
+        </figure>` : "");
+
+const checklist = (items) => (items ? `
+        <div class="sector-checklist">
+          <h3>Das sollten Sie bereithalten</h3>
+          <ul class="check-list">${list(items)}</ul>
+        </div>` : "");
+
+const costTable = `
+        <div class="sector-costs">
+          <table>
+            <caption>Alle Preise sind Endpreise inkl. 19 % USt.</caption>
+            <thead><tr><th scope="col">Was</th><th scope="col">Preis</th><th scope="col">Gut zu wissen</th></tr></thead>
+            <tbody>
+              ${costs.map(([what, price, note]) => `<tr><th scope="row">${escapeHtml(what)}</th><td>${escapeHtml(price)}</td><td>${escapeHtml(note)}</td></tr>`).join("\n              ")}
+            </tbody>
+          </table>
+        </div>`;
+
 const breadcrumbs = (items) => ({
   "@type": "BreadcrumbList",
   itemListElement: items.map(([name, path], index) => ({ "@type": "ListItem", position: index + 1, name, item: `${SITE}/${path}` })),
@@ -335,7 +454,7 @@ ${header}
       <div class="container">
         <div class="section-heading compact">
           <span class="section-kicker">Was Kunden suchen</span>
-          <h2>Das gehört auf Ihre Website.</h2>
+          <h2>${escapeHtml(sector.needsTitle ?? "Das gehört auf Ihre Website.")}</h2>
           <p>Diese Punkte entscheiden, ob jemand anruft, bucht oder weitersucht.</p>
         </div>
         <div class="deliverable-grid">
@@ -343,7 +462,7 @@ ${header}
         </div>
       </div>
     </section>
-
+${pointSection("gewerke", "Nach Gewerk", sector.trades)}
     <section class="section section-dark" id="beispiel">
       <div class="container sector-sample-shell">
         <div class="section-heading compact">
@@ -354,7 +473,7 @@ ${header}
         <figure class="sector-sample">
           <blockquote>${escapeHtml(idea.text)}</blockquote>
           <figcaption>Beispiel, Unternehmen erfunden</figcaption>
-        </figure>
+        </figure>${exampleFigure(sector.example)}
         <p><a class="button button-primary" href="${studioLink(sector.key)}">Mit diesem Beispiel starten</a></p>
       </div>
     </section>
@@ -369,7 +488,7 @@ ${header}
           <li><span>Schritt 1</span><h3>Beschreiben</h3><p>Name, Ort, Angebot und gewünschter Stil. Die KI entwirft daraus eine komplette Seite, die Sie sofort in der Vorschau sehen.</p></li>
           <li><span>Schritt 2</span><h3>Verfeinern</h3><p>Ändern Sie im Gespräch, was nicht passt, oder klicken Sie einen Bereich der Seite an. Drei KI-Schritte sind kostenlos.</p></li>
           <li><span>Schritt 3</span><h3>Veröffentlichen</h3><p>Wählen Sie ein Paket. Vor der Veröffentlichung ergänzen wir mit Ihnen Bilder, Kontaktdaten, Impressum und Datenschutz.</p></li>
-        </ol>
+        </ol>${checklist(sector.checklist)}
       </div>
     </section>
 
@@ -377,16 +496,16 @@ ${header}
       <div class="container">
         <div class="section-heading compact">
           <span class="section-kicker">Preise</span>
-          <h2>Einmal zahlen, ein Jahr Hosting inklusive.</h2>
+          <h2>${escapeHtml(sector.costTitle ?? "Einmal zahlen, ein Jahr Hosting inklusive.")}</h2>
           <p>Ausprobieren ist kostenlos. Bezahlt wird erst, wenn Ihre Website online gehen soll. Die Domain ist nicht enthalten.</p>
         </div>
         <div class="integration-grid sector-plans">
           ${plans.map((plan) => `<article class="integration-card"><span class="model-tag">${plan.price} einmalig</span><h3>${plan.name}</h3><p>${plan.text}</p><ul class="check-list">${list(plan.items)}</ul></article>`).join("\n          ")}
           <article class="integration-card"><span class="model-tag">Angebot nach Gespräch</span><h3>Mehr als eine Seite?</h3><p>Mehrere Seiten, Online-Buchung, Shop oder eigene E-Mail-Adressen: Das übernimmt unser Website-Service.</p><p><a href="/website-erstellen-lassen">Zum Website-Service</a></p></article>
-        </div>
+        </div>${sector.costTitle ? costTable : ""}
       </div>
     </section>
-
+${pointSection("gefunden-werden", "Bei Google gefunden werden", sector.local)}${pointSection("recht", "Rechtliches", sector.legal, "Das ist eine Orientierung und keine Rechtsberatung. Im Zweifel hilft Ihre Kammer, Ihr Berufsverband oder eine Rechtsberatung.")}
     <section class="section section-light" id="faq">
       <div class="container webservice-faq">
         <div class="section-heading compact">

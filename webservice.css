@@ -209,3 +209,11 @@
 .webservice-sound.is-on .sound-waves {
   display: inline;
 }
+
+/* Links from the website types to the sector pages. */
+.webservice-sectors { margin: 2rem 0 0; }
+.webservice-sectors a {
+  color: var(--accent-ink, #087b6d);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

@@ -82,7 +82,9 @@ a new version; the code is visible in the "Code" tab.
 ($0.30 / $1.20 per million tokens, Workers Paid), `@cf/meta/llama-3.3-70b-instruct-fp8-fast` if it
 fails (`STUDIO_MODEL` overrides the first). Every call passes two limits counted in the SupportDesk
 Durable Object: 20 per hashed IP address and hour and `STUDIO_DAILY_LIMIT` (80) per day for everyone,
-so at most about 1 cent per call and below about 15 EUR a month. `STUDIO_AI_ENABLED = "false"` switches
+so about 1 cent per page (at most about 2.5) and below about 30 EUR a month if every day reached the
+limit. `MAX_TOKENS` leaves room for the whole page: an answer that reaches it is cut off and discarded, the
+step is returned, and the studio tries once more by itself. `STUDIO_AI_ENABLED = "false"` switches
 it off; the studio then shows the example and the request form still works.
 
 **Safety.** The page and the frame remove scripts, frames, event attributes and `javascript:` links

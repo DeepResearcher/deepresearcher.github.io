@@ -23,6 +23,10 @@ export const STUDIO_MODEL = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
 export const FALLBACK_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 export const MAX_BRIEF = 1200;
 export const MAX_INSTRUCTION = 800;
+/** Room for the whole answer: one that reaches the limit is cut off, so the visitor gets nothing. Measured in December
+ *  2026: a page takes 5,300 to 12,500 tokens, and an edit writes the whole page again. */
+export const MAX_TOKENS = { create: 20_000, edit: 20_000, part: 5_000 };
+const FALLBACK_MAX_TOKENS = 8_000;
 const PER_IP_HOUR = 20;
 const DEFAULT_DAILY_LIMIT = 80;
 const DESIGN_ID = /^[0-9a-z]{6,10}-[0-9a-f]{12}$/;
@@ -185,6 +189,7 @@ export function textStream(sse, delivery) {
         }
       } catch (error) {
         if (cancelled) return;
+        console.error("studio: answer failed:", delivery?.input.mode, answer.length, String(error?.message || error).slice(0, 200));
         reader.cancel().catch(() => {});
         await delivery?.refund();
         if (cancelled) return;
@@ -214,13 +219,13 @@ async function withinFreeLimits(request, env, invited) {
 }
 
 async function runModel(env, messages, mode) {
-  const max_tokens = mode === "part" ? 2500 : 7000;
+  const max_tokens = MAX_TOKENS[mode];
   const primary = env.STUDIO_MODEL || STUDIO_MODEL;
   try {
     return await env.AI.run(primary, { messages, stream: true, max_tokens, temperature: 0.6, reasoning_effort: "none" });
   } catch (error) {
     console.error("studio: primary model failed:", String(error?.message || error).slice(0, 200));
-    return env.AI.run(FALLBACK_MODEL, { messages, stream: true, max_tokens: Math.min(max_tokens, 4000), temperature: 0.6 });
+    return env.AI.run(FALLBACK_MODEL, { messages, stream: true, max_tokens: Math.min(max_tokens, FALLBACK_MAX_TOKENS), temperature: 0.6 });
   }
 }
 

@@ -53,6 +53,12 @@ async function visit(t, options = {}, suffix = "") {
       loginUrl = body.split("\r\n").find(line => line.startsWith(studio + "#anmelden="));
     } },
     AI: { run: async () => {
+      if (options.cutOff > 0) {
+        options.cutOff--;
+        const half = JSON.stringify({ response: example.slice(0, 60) });
+        const end = JSON.stringify({ choices: [{ finish_reason: "length" }] });
+        return new Response("data: " + half + "\n\ndata: " + end + "\n\n").body;
+      }
       const data = JSON.stringify({ response: options.empty ? "" : example });
       return new Response("data: " + data + "\n\ndata: [DONE]\n\n").body;
     } },
@@ -206,6 +212,7 @@ test("retry empty output without losing credits, switch out of code, preserve th
   await click("#v0-send");
   await q("#guide-msg").waitFor();
   assert.match(await q("#guide-foot").innerText(), /3 kostenlose/);
+  assert.equal(posts("").length, 2, "one automatic second try, not more");
   options.empty = false;
   await click("#v0-send");
   await rendered();
@@ -222,7 +229,7 @@ test("retry empty output without losing credits, switch out of code, preserve th
   const input = q("#v0-edit-input");
   await input.fill("Farben ändern");
   await input.press("Enter");
-  assert.equal(posts("").length, 2);
+  assert.equal(posts("").length, 3);
   await click("#v0-edit-send");
   await q("#v0-versions option[value='1']").waitFor({ state: "attached" });
   await rendered();
@@ -235,6 +242,24 @@ test("retry empty output without losing credits, switch out of code, preserve th
   await page.reload();
   await q("#v0-lock").waitFor();
   assert.equal(await q("#v0-versions option").count(), 3);
+});
+
+test("a cut-off answer is tried once more by itself: no error, one step used", async t => {
+  const options = { cutOff: 1 };
+  const { q, click, posts, business, rendered } = await visit(t, options, "?path=new");
+  await business();
+  await click("#v0-send");
+  await rendered();
+  assert.equal(posts("").length, 2);
+  assert.match(await q("#v0-meter").innerText(), /2 von 3/);
+  options.cutOff = 1;
+  await q("#v0-edit-input").fill("Farben ändern");
+  await click("#v0-edit-send");
+  await q("#v0-versions option[value='1']").waitFor({ state: "attached" });
+  await rendered();
+  assert.equal(posts("").length, 4);
+  assert.match(await q("#v0-meter").innerText(), /1 von 3/);
+  assert.equal(await q("#v0-edit-input").inputValue(), "");
 });
 
 test("unsaved changes block orders, failed iframe retries only the preview", async t => {

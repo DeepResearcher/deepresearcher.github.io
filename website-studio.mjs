@@ -386,10 +386,22 @@ $("#v0-full").addEventListener("click", () => {
 
 // ---------- talking to the AI ----------
 
+/** One quiet second try when the server says the first answer failed: it has given the step back by then. Not after a
+ *  lost connection or a timeout, where the step may still be reserved. */
+async function streamWithRetry(body, onText, onRetry) {
+  try {
+    return await stream(body, onText);
+  } catch (error) {
+    if (error.code !== "unavailable" || moved) throw error;
+    onRetry();
+    return stream(body, onText);
+  }
+}
+
 async function stream(body, onText) {
   const response = await fetch(API, {
     method: "POST",
-    signal: AbortSignal.timeout?.(120000),
+    signal: AbortSignal.timeout?.(180000),
     headers: { ...projectHeader(), "X-Studio-Stream": "v1", "Content-Type": "application/json" },
     body: JSON.stringify(body),
     credentials: "same-origin",
@@ -419,7 +431,8 @@ async function stream(body, onText) {
   text += decoder.decode();
   if (response.headers.get("X-Studio-Stream") === "v1") {
     const marker = "\n<!--nd-studio:done-->";
-    if (!text.endsWith(marker)) throw Object.assign(new Error("empty"), { code: "empty" });
+    // No marker: the answer failed or was cut off, and the server has returned the step.
+    if (!text.endsWith(marker)) throw Object.assign(new Error("unavailable"), { code: "unavailable" });
     text = text.slice(0, -marker.length);
   }
   onText(text, images);
@@ -526,7 +539,7 @@ async function generate(text, creating) {
   track("studio_generation_start", { mode });
   let first = true;
   try {
-    const { text: answer, images } = await stream(
+    const { text: answer, images } = await streamWithRetry(
       creating ? { mode, brief: text }
         : part ? { mode, html: part.html, page: base, instruction: text }
         : { mode, html: base, instruction: text },
@@ -543,6 +556,10 @@ async function generate(text, creating) {
         } else if (completeTags(html)) {
           showInFrame(keepImages(completeTags(html), allowed), !creating);
         }
+      },
+      () => {
+        showInFrame(base, !creating);
+        setBusy(true, "Einen Moment, wir versuchen es noch einmal …");
       },
     );
     const html = extractHtml(answer);

@@ -252,6 +252,18 @@ test("photos only where they fit: decided from the brief or the page's text, not
   assert.doesNotMatch(rule({ mode: "create", brief: "Lernwerk Nachhilfe" }), /webp/);
 });
 
+test("the model gets room for a whole page: a real one took up to 12,500 tokens, an edit writes it again", async () => {
+  const limits = {};
+  const env = { SUPPORT: fakeDesk().namespace, STUDIO_AI_ENABLED: "true" };
+  for (const input of [initial, { mode: "edit", html: page, instruction: "Kürzer" }, { mode: "part", page, html: "<p>Willkommen!</p>", instruction: "Kürzer" }]) {
+    const AI = { run: async (model, options) => { limits[input.mode] = options.max_tokens; return sse(delta(page)); } };
+    await (await handleStudio(post("/api/website-studio", input), { ...env, AI }, origins)).text();
+  }
+  assert.ok(limits.create >= 16_000 && limits.edit >= 16_000, JSON.stringify(limits));
+  // An element may have MAX_PART_HTML characters, about 3 per token.
+  assert.ok(limits.part >= 4_000, JSON.stringify(limits));
+});
+
 test("falls back to Llama when the first model fails, and refuses without limits or from elsewhere", async () => {
   const models = [];
   const env = {

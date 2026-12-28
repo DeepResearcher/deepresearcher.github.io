@@ -412,3 +412,35 @@ test("a sector link asks before it replaces typed details; a failing import does
   await click("#v0-import-send");
   await q("#v0-import-msg").filter({ hasText: "bei uns" }).waitFor();
 });
+
+test("the QR code dialog refuses what is no web address and downloads the code as PNG and SVG", async t => {
+  const { page, q, click } = await visit(t, { width: 390, height: 844 });
+  await click("#v0-qr");
+  await q(".qr-dialog[open]").waitFor();
+  for (const wrong of ["", "Salon Clara", "salon", "javascript:alert(1)", "ftp://salon-clara.de"]) {
+    await q("#qr-address").fill(wrong);
+    await click(".qr-primary");
+    assert.equal(await q("#qr-error").isVisible(), true, wrong);
+    assert.equal(await q(".qr-preview img").isVisible(), false, wrong);
+  }
+  await q("#qr-address").fill("www.salon-clara.de");
+  await q("#qr-text").fill('Preise & "Termine" <b>');
+  assert.equal(await q("#qr-error").isVisible(), false);
+  assert.equal(await q(".qr-preview img").getAttribute("alt"), "QR-Code für https://www.salon-clara.de/");
+  assert.ok(await q(".qr-preview img").evaluate(async image => { await image.decode(); return image.naturalWidth > 0; }));
+  const save = async selector => {
+    const [file] = await Promise.all([page.waitForEvent("download"), click(selector)]);
+    return { name: file.suggestedFilename(), data: readFileSync(await file.path()) };
+  };
+  const png = await save(".qr-primary");
+  assert.equal(png.name, "qr-code-salon-clara.de.png");
+  assert.equal(png.data.subarray(1, 4).toString(), "PNG");
+  assert.ok(png.data.readUInt32BE(16) >= 1600);
+  const svg = await save(".qr-secondary");
+  assert.equal(svg.name, "qr-code-salon-clara.de.svg");
+  assert.match(svg.data.toString(), /Preise &amp; &quot;Termine&quot; &lt;b&gt;<\/text>/);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.keyboard.press("Escape");
+  await click("#v0-qr");
+  assert.equal(await q("#qr-address").inputValue(), "www.salon-clara.de");
+});

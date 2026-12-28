@@ -140,6 +140,19 @@ function card(order, renewalCents) {
       else actions.push(publish);
     }
   }
+  if (website && order.status !== "refunded") {
+    const qr = el("button", { type: "button", class: "panel-link", "aria-haspopup": "dialog" }, "QR-Code erstellen");
+    qr.addEventListener("click", async () => {
+      message("", feedback);
+      try {
+        const { openQrCode } = await import("/qr-code.mjs?v=1");
+        openQrCode({ address: website, replace: true });
+      } catch {
+        message("Der QR-Code konnte nicht geladen werden. Bitte versuchen Sie es erneut.", feedback);
+      }
+    });
+    actions.push(qr);
+  }
   if (order.billing) {
     const billing = el("button", { type: "button", class: "panel-link" }, "Rechnungen und Abo");
     billing.addEventListener("click", () => openBilling(order, billing, feedback));

@@ -396,6 +396,20 @@ $("#v0-full").addEventListener("click", () => {
   else canvas.requestFullscreen?.().catch(() => {});
 });
 
+// "QR-Code": the dialog comes from qr-code.mjs on the first click. The address is a suggestion: the wished-for domain
+// from the details form or the website whose content was taken over.
+$("#v0-qr").addEventListener("click", async () => {
+  try {
+    const { openQrCode, webAddress } = await import("/qr-code.mjs?v=1");
+    const address = [handoffForm.elements.domain.value, $("#v0-import-url").value].find(webAddress);
+    openQrCode({ address });
+  } catch {
+    const message = "Der QR-Code konnte nicht geladen werden. Bitte prüfen Sie Ihre Verbindung und versuchen Sie es erneut.";
+    if (editor.hidden) guide.notice(message);
+    else showMessage($("#edit-alert"), message);
+  }
+});
+
 // ---------- talking to the AI ----------
 
 /** One quiet second try when the server says the first answer failed: it has given the step back by then. Not after a

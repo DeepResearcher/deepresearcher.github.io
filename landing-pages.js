@@ -235,7 +235,7 @@ const pageTranslations = {
       "scope.item5": "Geplante Plattform oder Einbettung",
       "scope.item6": "Zeit- und Budgetrahmen",
       "proof.title": "Konzeptbeispiele sind als solche gekennzeichnet",
-      "proof.text": "Unsere Digital-Outputs-Seite zeigt mögliche visuelle Richtungen, Mechaniken und Anwendungsformen. Solange ein Beispiel kein abgeschlossenes Kundenprojekt ist, wird es ausdrücklich als Konzeptbeispiel dargestellt.",
+      "proof.text": "Die Beispiele auf unserer Startseite zeigen mögliche visuelle Richtungen, Mechaniken und Anwendungsformen. Solange ein Beispiel kein abgeschlossenes Kundenprojekt ist, wird es ausdrücklich als Konzeptbeispiel dargestellt.",
       "cta.title": "Planen Sie ein Serious Game oder einen interaktiven Projektoutput?",
       "cta.text": "Beschreiben Sie kurz das Thema, die Zielgruppe, den gewünschten Output und den Zeitrahmen. Wir ordnen ein, welches Format technisch und didaktisch sinnvoll sein kann.",
       "cta.button": "Digitalen Output anfragen"
@@ -304,7 +304,7 @@ const pageTranslations = {
       "scope.item5": "Planned platform or embedding",
       "scope.item6": "Time and budget framework",
       "proof.title": "Concept examples are clearly labelled",
-      "proof.text": "Our Digital Outputs page shows possible visual directions, mechanics and use cases. Unless an example is a completed client project, it is explicitly presented as a concept example.",
+      "proof.text": "The examples on our homepage show possible visual directions, mechanics and use cases. Unless an example is a completed client project, it is explicitly presented as a concept example.",
       "cta.title": "Are you planning a serious game or interactive project output?",
       "cta.text": "Briefly describe the topic, target group, intended output and timeline. We will assess which format may be technically and educationally appropriate.",
       "cta.button": "Request a Digital Output"

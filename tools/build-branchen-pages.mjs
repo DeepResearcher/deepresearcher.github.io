@@ -286,7 +286,7 @@ function head({ title, description, path, jsonLd }) {
   <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}</script>
   <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css?v=20261228-1">
+  <link rel="stylesheet" href="styles.css?v=20261228-2">
   <link rel="stylesheet" href="enhancements.css?v=20260724-landing-1">
   <link rel="stylesheet" href="redesign.css">
   <link rel="stylesheet" href="landing-pages.css?v=20261228-1">

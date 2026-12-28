@@ -19,7 +19,7 @@
       "hero.title": "Your new website in minutes. Designed with AI, published by us.",
       "hero.ctaPrimary": "Try it for free",
       "hero.ctaSecondary": "Websites by industry",
-      "hero.trust1": "3 free AI steps, no sign-up",
+      "hero.trust1": "3 free AI steps, no sign-up (studio in German)",
       "hero.trust2": "Online from €39.90, 1 year of hosting included",
       "hero.trust3": "Berlin · Europe-wide"
     };

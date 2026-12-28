@@ -75,7 +75,7 @@
   }
 
   function installStylesheet() {
-    const href = "/portfolio-gallery.css?v=20260724-performance-1";
+    const href = "/portfolio-gallery.css?v=20261228-1";
     let link = document.querySelector('link[href*="portfolio-gallery.css"]');
     if (!link) {
       link = document.createElement("link");

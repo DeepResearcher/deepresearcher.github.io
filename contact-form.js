@@ -53,8 +53,8 @@
           form.elements.namedItem("message").value = draft.message.slice(0, 4000);
           if (draft.businessPackage === true && document.documentElement.lang === "de") {
             const copy = [
-              [".contact-kicker", "Business-Paket anfragen"],
-              ["#contact-dialog-title", "Ihr Angebot für das Business-Paket"],
+              [".contact-kicker", "Angebot anfragen"],
+              ["#contact-dialog-title", "Ihr Angebot für Ihre Website"],
               [".contact-intro", "Ihr Entwurf und Ihre Auswahl sind übernommen. Ergänzen Sie Ihre Kontaktdaten, damit wir uns bei Ihnen melden können."],
             ];
             const original = copy.map(([selector, text]) => {
@@ -92,8 +92,23 @@
       }));
     }
 
+    // The Worker is stricter than the browser (message.js): "a@b" and a message of a few spaces
+    // pass here but come back as 422. Say which field it is instead of "please fill in everything".
+    const emailField = form.elements.namedItem("email");
+    const messageField = form.elements.namedItem("message");
+    const checkLikeServer = () => {
+      const english = document.documentElement.lang === "en";
+      const email = emailField.value.trim();
+      emailField.setCustomValidity(!email || /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:".]{2,}$/.test(email) ? ""
+        : english ? "Please check the email address, for example name@company.com." : "Bitte prüfen Sie die E-Mail-Adresse, zum Beispiel name@firma.de.");
+      messageField.setCustomValidity(messageField.value.trim().length >= 10 ? ""
+        : english ? "Please write at least 10 characters." : "Bitte schreiben Sie mindestens 10 Zeichen.");
+    };
+    for (const field of [emailField, messageField]) field.addEventListener("input", () => field.setCustomValidity(""));
+
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      checkLikeServer();
       if (!form.checkValidity()) {
         show("invalid");
         form.reportValidity();

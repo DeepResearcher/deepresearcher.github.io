@@ -932,6 +932,8 @@ h1 {
   .menu-toggle {
     display: block;
     order: 3;
+    /* The last column, also on pages without the language switch. */
+    grid-column: -2 / -1;
   }
 
   .language-switch {
@@ -952,6 +954,8 @@ h1 {
     border-radius: 18px;
     background: #0d192a;
     box-shadow: var(--shadow);
+    max-height: calc(100dvh - 100px);
+    overflow-y: auto;
   }
 
   .primary-nav.is-open {

@@ -8,7 +8,6 @@ Responsive bilingual landing page for **NARLI DIGITAL: Digital Solutions for Eur
 - German and English language switch
 - Responsive navigation and layouts
 - Cloudflare Pages security headers included
-- Search indexing intentionally disabled during preview
 - Existing `app-ads.txt` preserved
 
 ## Versions

@@ -7,6 +7,9 @@ const result = document.getElementById("notice-result");
 const type = form?.dataset.notice === "widerruf" ? "widerruf" : "kuendigung";
 const fields = form?.elements;
 
+// Today in the visitor's time zone, as a date field writes it (2026-12-28).
+const today = () => new Date().toLocaleDateString("sv-SE");
+
 function show(text) {
   message.hidden = !text;
   message.textContent = text;
@@ -25,6 +28,7 @@ const errors = {
   contract: "Bitte wählen Sie den Vertrag.",
   reason: "Bitte nennen Sie den Grund der außerordentlichen Kündigung.",
   date: "Bitte wählen Sie das Datum.",
+  past: "Bitte wählen Sie ein Datum ab heute oder „Zum nächstmöglichen Zeitpunkt“.",
   rate: "Zu viele Versuche in kurzer Zeit. Bitte warten Sie ein paar Minuten oder schreiben Sie an info@narli-digital.de.",
 };
 const failed = "Das hat nicht geklappt. Bitte versuchen Sie es noch einmal oder schreiben Sie an info@narli-digital.de.";
@@ -52,6 +56,7 @@ function check(notice) {
   if (!fields.email.checkValidity() || !notice.email) return "email";
   if (notice.kind === "ausserordentlich" && notice.reason.length < 3) return "reason";
   if (type === "kuendigung" && fields["when-choice"].value === "date" && !notice.when) return "date";
+  if (type === "kuendigung" && fields["when-choice"].value === "date" && notice.when < today()) return "past";
   return "";
 }
 
@@ -88,6 +93,7 @@ function receipt(notice, answer) {
 }
 
 if (form) {
+  if (fields.when) fields.when.min = today();
   form.addEventListener("change", sync);
   sync();
   form.addEventListener("submit", async (event) => {

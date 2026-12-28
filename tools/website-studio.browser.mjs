@@ -59,7 +59,7 @@ async function visit(t, options = {}, suffix = "") {
         const end = JSON.stringify({ choices: [{ finish_reason: "length" }] });
         return new Response("data: " + half + "\n\ndata: " + end + "\n\n").body;
       }
-      const data = JSON.stringify({ response: options.empty ? "" : example });
+      const data = JSON.stringify({ response: options.empty ? "" : options.answers?.shift() ?? example });
       return new Response("data: " + data + "\n\ndata: [DONE]\n\n").body;
     } },
   };
@@ -77,6 +77,7 @@ async function visit(t, options = {}, suffix = "") {
       const post = req.method() === "POST";
       if (post) requests.push({ action, data: req.postDataJSON() });
       if (action === "/import" && options.blocked) return route.fulfill({ status: 422, json: { error: "blocked" } });
+      if (action === "/import" && options.importDown) return route.fulfill({ status: 500, body: "" });
       if (action === "/import") return route.fulfill({ json: {
         host: "beispiel.de", brief: "Importierte Bäckerei in Brandenburg mit Vollkornbrot", facts: { name: "Bäckerei" },
       } });
@@ -351,4 +352,63 @@ test("an older exhausted project with no usable draft offers recovery without ch
   await click("#guide [data-open-account]");
   await q("#account-dialog").waitFor();
   assert.equal(posts("").length, 0);
+});
+
+test("the AI's form stays in the design without a target, an impossible image address becomes a placeholder", async t => {
+  const answers = ['<main><h1>Salon</h1><img src="https://[Ihre-Domain]/foto.jpg" alt="Laden">'
+    + '<form action="https://example.test/x" method="post"><input name="name"><button formaction="https://example.test/y">Senden</button></form></main>'];
+  const { page, q, click, business, rendered } = await visit(t, { answers }, "?path=new");
+  await business();
+  await click("#v0-send");
+  await rendered();
+  const design = page.frameLocator("#v0-frame");
+  assert.equal(await design.locator("form input").count(), 1);
+  assert.equal(await design.locator("[action], [formaction]").count(), 0);
+  assert.match(await design.locator("[role=img]").innerText(), /Ihr Foto: Laden/);
+  assert.match(await q("#v0-meter").innerText(), /2 von 3/);
+});
+
+test("a table cell is replaced in its place, a section the Worker would refuse is not sent", async t => {
+  const answers = [
+    '<main><h1>Preise</h1><section id="big"><p>' + "Text ".repeat(2600) + '</p></section>'
+      + '<table><tbody><tr><td>Schnitt</td><td id="price">30 €</td></tr></tbody></table></main>',
+    "<td>35 €</td>",
+  ];
+  const { page, q, click, business, rendered, posts } = await visit(t, { answers }, "?path=new");
+  await business();
+  await click("#v0-send");
+  await rendered();
+  const design = page.frameLocator("#v0-frame");
+  await click("#v0-select");
+  await design.locator("#big p").click({ position: { x: 5, y: 5 } });
+  await q("#edit-alert").filter({ hasText: "zu groß" }).waitFor();
+  assert.equal(await q("#v0-selection").isVisible(), false);
+  await design.locator("#price").click();
+  await q("#v0-selection").waitFor();
+  assert.equal(await q("#edit-alert").isVisible(), false);
+  await q("#v0-edit-input").fill("Preis auf 35 € ändern");
+  await click("#v0-edit-send");
+  await q("#v0-versions option[value='1']").waitFor({ state: "attached" });
+  await rendered();
+  assert.deepEqual(await design.locator("tr > td").allInnerTexts(), ["Schnitt", "35 €"]);
+  assert.equal(posts("").length, 2);
+});
+
+test("a sector link asks before it replaces typed details; a failing import does not blame the website", async t => {
+  const { page, q, click } = await visit(t, { importDown: true }, "?path=new");
+  await q("#guide-offer").fill("Meine Leistungen");
+  let asked = 0;
+  page.on("dialog", dialog => { asked += 1; return asked === 1 ? dialog.dismiss() : dialog.accept(); });
+  await page.goto(studio + "?branche=friseur");
+  await q("#guide-offer").waitFor();
+  assert.equal(await q("#guide-offer").inputValue(), "Meine Leistungen");
+  await page.goto(studio + "?branche=friseur");
+  await q("#v0-input").waitFor();
+  assert.match(await q("#v0-input").inputValue(), /Salon Haarwerk/);
+  await page.goto(studio + "?path=renew");
+  assert.equal(asked, 2, "an untouched example is no typed text");
+  await q("#v0-import-url").fill("beispiel.de");
+  await click("#v0-import [name=allowed]");
+  await click("#v0-import-send");
+  await q("#v0-import-msg").filter({ hasText: "bei uns" }).waitFor();
 });

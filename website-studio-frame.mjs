@@ -1,7 +1,7 @@
 // The Website-Studio preview frame (/studio-frame, served by the contact-form Worker with a strict CSP).
 // It shows a design the studio sends by postMessage, keeps links and forms from leaving the preview,
 // and in selection mode reports the element that was clicked.
-import { describeElement, elementsOf, sanitizeBody } from "/website-studio-core.mjs?v=1";
+import { describeElement, elementsOf, sanitizeBody } from "/website-studio-core.mjs?v=2";
 
 const studio = window.parent !== window ? window.parent : null;
 let selecting = false;

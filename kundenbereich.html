@@ -12,16 +12,17 @@
   <link rel="canonical" href="https://www.narli-digital.de/kundenbereich">
   <title>Kundenbereich: NARLI DIGITAL</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="legal.css?v=20260723-1">
+  <link rel="stylesheet" href="styles.css?v=20261228-1">
+  <link rel="stylesheet" href="legal.css?v=20261228-1">
   <link rel="stylesheet" href="legal-form.css?v=1">
-  <link rel="stylesheet" href="cookie-consent.css?v=20261115-1">
+  <link rel="stylesheet" href="cookie-consent.css?v=20261228-1">
   <link rel="stylesheet" href="light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="kundenbereich.css?v=3">
   <link rel="stylesheet" href="support-chat.css?v=20261130-1">
   <script src="cookie-consent.js?v=20261115-2" defer></script>
   <script src="support-chat.js?v=20261130-1" defer></script>
-  <script type="module" src="kundenbereich.mjs?v=2"></script>
+  <script type="module" src="kundenbereich.mjs?v=3"></script>
+  <script src="branchen.js?v=2" defer></script>
 </head>
 <body class="legal-page panel-page">
   <header class="site-header">
@@ -30,7 +31,10 @@
         <span class="brand-mark" aria-hidden="true"><img src="assets/brand-mark.svg" alt=""></span>
         <span class="brand-text"><strong>NARLI</strong><span>DIGITAL</span></span>
       </a>
-      <nav class="primary-nav" aria-label="Hauptnavigation">
+      <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="primary-nav">
+        <span class="sr-only">Menü öffnen</span><span></span><span></span><span></span>
+      </button>
+      <nav class="primary-nav" id="primary-nav" aria-label="Hauptnavigation">
         <a href="/">Startseite</a>
         <a href="/digital-outputs">Digital Outputs</a>
         <a href="/#collaborate">Kontakt</a>

@@ -109,7 +109,13 @@ export function createGuide({ api, activate, create, context, editor, track, imp
     return null;
   }
 
+  const hasText = draft => fields.some(key => draft[key]?.trim()) ||
+    Boolean(draft.description?.trim() && draft.description !== draft.original);
+
   function start({ code = "", website = "", sector = null, requested = "", saved = null } = {}) {
+    // A link to a sector or a fresh start must not silently throw away what was typed in this tab.
+    const typed = !code && !saved ? savedDraft() : null;
+    if (typed && hasText(typed) && !confirm("Sie haben hier schon Angaben eingegeben. Möchten Sie neu beginnen und diese Angaben verwerfen? Mit Abbrechen machen Sie dort weiter, wo Sie aufgehört haben.")) saved = typed;
     reset();
     invite = code;
     address.elements.url.value = website;
@@ -206,7 +212,7 @@ export function createGuide({ api, activate, create, context, editor, track, imp
 
   function count() {
     const style = review.elements.style.value;
-    const remaining = 1200 - description.value.trim().length - (style ? style.length + 6 : 0);
+    const remaining = 1200 - description.value.trim().length - (style ? style.length + "\nStil: ".length : 0);
     $("#guide-length").textContent = remaining < 0 ? "Bitte um " + (-remaining) + " Zeichen kürzen." : remaining + " Zeichen übrig";
     return remaining;
   }
@@ -235,7 +241,7 @@ export function createGuide({ api, activate, create, context, editor, track, imp
     track("studio_import_start", { path });
     try {
       const { ok, data } = await api("/import", { method: "POST", body: { url: url.value.trim(), allowed: true } });
-      if (!ok || !data.brief?.trim()) throw Object.assign(new Error(), { code: data.error || "empty" });
+      if (!ok || !data.brief?.trim()) throw Object.assign(new Error(), { code: data.error || (ok ? "empty" : "server") });
       track("studio_import_result", { result: "success" });
       inspect(data.brief, "address", importSummary(data));
     } catch (error) {

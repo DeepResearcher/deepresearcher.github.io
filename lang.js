@@ -28,6 +28,7 @@
       } catch (error) {}
       // Same host as now (www, bare domain or a preview); only the path changes.
       const url = new URL(new URL(alternates[target]).pathname, location.origin);
+      url.search = location.search;
       url.hash = location.hash;
       location.assign(url.href);
     },

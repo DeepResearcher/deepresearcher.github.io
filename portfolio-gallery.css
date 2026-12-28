@@ -1,9 +1,4 @@
 /* Stable portfolio categories */
-.portfolio-section {
-  content-visibility: auto;
-  contain-intrinsic-size: 820px;
-}
-
 .portfolio-category-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

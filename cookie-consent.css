@@ -36,7 +36,7 @@
 }
 
 .cookie-banner a {
-  color: var(--accent, #4cd7c3);
+  color: var(--accent-ink, #087b6d);
 }
 
 .cookie-options {
@@ -101,7 +101,7 @@
   padding-right: 0;
   background: none;
   border-color: transparent;
-  color: var(--accent, #4cd7c3);
+  color: var(--accent-ink, #087b6d);
   text-decoration: underline;
   text-underline-offset: 3px;
 }

@@ -3,8 +3,6 @@
     radial-gradient(circle at 12% 12%, rgba(76, 215, 195, .10), transparent 28%),
     linear-gradient(180deg, #08111f 0%, #0b1728 100%);
   color: #f5f8fc;
-  content-visibility: auto;
-  contain-intrinsic-size: 1800px;
 }
 
 #portfolio .services-showcase-heading {
@@ -161,6 +159,7 @@
   outline-offset: 3px;
 }
 
+.service-slider-control[hidden] { display: none; }
 .service-slider-prev { left: 14px; }
 .service-slider-next { right: 14px; }
 
@@ -190,7 +189,15 @@
   gap: 7px;
 }
 
+.service-slider-dot::before {
+  /* A finger-sized target around the small dot. */
+  content: "";
+  position: absolute;
+  inset: -12px -3.5px;
+}
+
 .service-slider-dot {
+  position: relative;
   width: 8px;
   height: 8px;
   padding: 0;

@@ -3,12 +3,15 @@
   const SUBJECT_HOME = "Anfrage an NARLI DIGITAL";
   const SUBJECT_OUTPUTS = "Digital Output Anfrage";
 
+  // Pages with an English address link to each other under /en/.
+  const localPath = (path) => (document.documentElement.lang === "en" ? `/en${path}` : path);
+
   function mailto(subject) {
     return `mailto:${EMAIL}?subject=${encodeURIComponent(subject)}`;
   }
 
   function installLandingPageStylesheet(onReady) {
-    let link = document.querySelector('link[href*="landing-pages.css"]');
+    let link = document.querySelector('link[href*="landing-pages.css?v=20261228-1"]');
     if (link) {
       onReady?.();
       return;
@@ -16,7 +19,7 @@
 
     link = document.createElement("link");
     link.rel = "stylesheet";
-    link.href = "/landing-pages.css?v=20260724-1";
+    link.href = "/landing-pages.css?v=20261228-1";
     link.addEventListener("load", () => onReady?.(), { once: true });
     document.head.appendChild(link);
   }
@@ -24,16 +27,16 @@
   function installServicesShowcase() {
     if (!document.querySelector("#portfolio")) return;
 
-    if (!document.querySelector('link[href*="services-showcase.css"]')) {
+    if (!document.querySelector('link[href*="services-showcase.css?v=20261228-1"]')) {
       const style = document.createElement("link");
       style.rel = "stylesheet";
-      style.href = "/services-showcase.css?v=20260725-photo-1";
+      style.href = "/services-showcase.css?v=20261228-1";
       document.head.appendChild(style);
     }
 
-    if (!document.querySelector('script[src*="services-showcase.js"]')) {
+    if (!document.querySelector('script[src*="services-showcase.js?v=20261228-1"]')) {
       const script = document.createElement("script");
-      script.src = "/services-showcase.js?v=20260725-photo-1";
+      script.src = "/services-showcase.js?v=20261228-1";
       script.defer = true;
       document.head.appendChild(script);
     }
@@ -44,7 +47,7 @@
       const isOutputsPage = document.body.classList.contains("outputs-page");
       link.href = mailto(isOutputsPage ? SUBJECT_OUTPUTS : SUBJECT_HOME);
       if (link.textContent.includes("@")) link.textContent = EMAIL;
-      link.setAttribute("aria-label", `E-Mail an ${EMAIL}`);
+      link.setAttribute("aria-label", `${document.documentElement.lang === "en" ? "Email" : "E-Mail an"} ${EMAIL}`);
     });
 
     document.querySelectorAll("body *").forEach(node => {
@@ -120,10 +123,10 @@
       grid.className = "service-link-grid";
       grid.setAttribute("aria-label", "Specialised service pages");
       grid.innerHTML = `
-        <a class="service-link-card" data-service-link="websites" href="/eu-project-websites">
+        <a class="service-link-card" data-service-link="websites" href="${localPath("/eu-project-websites")}">
           <div><strong>${copy.websitesTitle}</strong><span>${copy.websitesText}</span></div>
         </a>
-        <a class="service-link-card" data-service-link="games" href="/serious-games-digital-outputs">
+        <a class="service-link-card" data-service-link="games" href="${localPath("/serious-games-digital-outputs")}">
           <div><strong>${copy.gamesTitle}</strong><span>${copy.gamesText}</span></div>
         </a>
       `;
@@ -161,8 +164,8 @@
     if (!footerLinks) return;
 
     const links = [
-      ["/eu-project-websites", "EU Project Websites"],
-      ["/serious-games-digital-outputs", "Serious Games & Digital Outputs"]
+      [localPath("/eu-project-websites"), "EU Project Websites"],
+      [localPath("/serious-games-digital-outputs"), "Serious Games & Digital Outputs"]
     ];
 
     links.forEach(([href, text]) => {

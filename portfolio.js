@@ -15,6 +15,14 @@
     document.body.classList.remove("menu-open");
   }));
 
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !primaryNav?.classList.contains("is-open")) return;
+    primaryNav.classList.remove("is-open");
+    menuToggle?.setAttribute("aria-expanded", "false");
+    document.body.classList.remove("menu-open");
+    menuToggle?.focus();
+  });
+
   window.addEventListener("scroll", () => header?.classList.toggle("is-scrolled", window.scrollY > 12), { passive: true });
 
   const yearElement = document.getElementById("year");

@@ -6,8 +6,8 @@
 // "Anmelden" (e-mail and password, Google, or a link by e-mail) saves the projects in an account, so they open on any
 // device; the free steps stay without sign-in.
 // Server: workers/contact-form/src/studio.js and studio-shop.js. Preview: /studio-frame (website-studio-frame.mjs).
-import { describeElement, extractHtml, replaceElement, sanitizeBody } from "/website-studio-core.mjs?v=1";
-import { createGuide } from "/website-studio-start.mjs?v=1";
+import { describeElement, extractHtml, replaceElement, sanitizeBody } from "/website-studio-core.mjs?v=2";
+import { createGuide } from "/website-studio-start.mjs?v=2";
 import { SECTOR_IDEAS } from "/website-studio-branchen.mjs?v=1";
 
 const STORE = "nd-website-studio-v2";
@@ -15,6 +15,9 @@ const STORE = "nd-website-studio-v2";
 const AFTER = "nd-website-studio-after";
 const API = "/api/website-studio";
 const MAX_VERSIONS = 12;
+// The Worker takes no larger element (MAX_PART_HTML, workers/contact-form/src/studio-html.js).
+const MAX_PART_HTML = 12_000;
+const PART_TOO_LARGE = "Dieser Bereich ist zu groß für eine einzelne Änderung. Wählen Sie bitte ein kleineres Element darin aus.";
 const RENDER_EVERY_MS = 350;
 const SYNC_AFTER_MS = 1500;
 const PLAN_CENTS = { diy: 3990, service: 8990 };
@@ -24,6 +27,8 @@ const SOCIAL_MONTH_CENTS = 2990;
 
 const $ = (selector) => document.querySelector(selector);
 const app = $("#v0-app");
+// The studio is German; who came from the English site gets back to it.
+try { if (localStorage.getItem("narli-language") === "en") $(".app-brand").href = "/en/"; } catch { /* blocked */ }
 const log = $("#v0-log");
 const form = $("#v0-edit");
 const input = $("#v0-edit-input");
@@ -241,6 +246,13 @@ window.addEventListener("message", (event) => {
   }
   if (message.type === "select" && !busy && hasOwn() && previewReady && !isLocked() &&
       selectButton.getAttribute("aria-pressed") === "true" && Number.isInteger(message.index)) {
+    if (String(message.html || "").length > MAX_PART_HTML) {
+      clearSelection();
+      showMessage($("#edit-alert"), PART_TOO_LARGE);
+      if (mobile()) $("#edit-alert").scrollIntoView({ block: "center" });
+      return;
+    }
+    showMessage($("#edit-alert"), "");
     selection = { index: message.index, label: message.label || describeElement("", ""), html: String(message.html || "") };
     showSelection();
     focusEdit();
@@ -444,13 +456,17 @@ async function stream(body, onText) {
 function keepImages(html, allowed) {
   if (!allowed || !html) return html;
   const doc = new DOMParser().parseFromString(`<!doctype html><body>${html}</body>`, "text/html");
+  // The AI sometimes writes an address that is none ("https://[Ihre-Domain]/foto.jpg").
+  const address = (img) => {
+    try { return new URL(img.getAttribute("src") || "", location.origin); } catch { return null; }
+  };
   const wrong = [...doc.body.querySelectorAll("img")].filter((img) => {
-    const src = new URL(img.getAttribute("src") || "", location.origin);
-    return src.origin !== location.origin || !allowed.has(src.pathname);
+    const src = address(img);
+    return !src || src.origin !== location.origin || !allowed.has(src.pathname);
   });
   for (const img of wrong) {
     // One of our photos in the wrong place: its alt text describes that photo, not the wanted one.
-    const ours = new URL(img.getAttribute("src") || "", location.origin).pathname.startsWith("/assets/website-draft/");
+    const ours = address(img)?.pathname.startsWith("/assets/website-draft/");
     const alt = ours ? "" : (img.getAttribute("alt") || "").trim();
     const box = doc.createElement("div");
     box.className = `${img.getAttribute("class") || ""} flex min-h-48 items-center justify-center rounded-2xl bg-slate-100 p-6 text-center text-sm text-slate-500`.trim();
@@ -476,6 +492,7 @@ const errorText = (error) => ({
   free_ip: "Von Ihrem Anschluss wurden heute schon viele kostenlose Entwürfe erstellt. Versuchen Sie es morgen wieder oder schreiben Sie uns über „Hilfe“.",
   locked: "Ihre kostenlosen KI-Schritte sind aufgebraucht. Ihr Entwurf bleibt gespeichert: Wählen Sie unter „Pakete ansehen“, wie es weitergeht.",
   paid_limit: "Sie haben alle KI-Schritte Ihres Pakets genutzt. Schreiben Sie uns über „Hilfe“, wir machen gern mit Ihnen weiter.",
+  html: "Dieser Entwurf oder Bereich ist zu groß für diese Änderung. Wählen Sie bitte ein einzelnes Element aus oder schreiben Sie uns über „Hilfe“.",
   ai_disabled: "Die KI ist gerade nicht verfügbar. Schreiben Sie uns gern über „Hilfe“.",
 }[error.code] || "Das hat nicht geklappt. Bitte versuchen Sie es noch einmal.");
 
@@ -623,6 +640,8 @@ const importError = (code) => ({
   rate: "Zu viele Versuche in kurzer Zeit. Bitte warten Sie ein paar Minuten.",
   blocked: "Diese Website lässt sich von uns nicht automatisch lesen. Wählen Sie „Angaben selbst eingeben“.",
   empty: "Auf dieser Website konnten wir kaum Text lesen (sie wird wohl erst im Browser aufgebaut). Wählen Sie „Angaben selbst eingeben“.",
+  server: "Das Auslesen hat bei uns gerade nicht geklappt. Bitte versuchen Sie es in ein paar Minuten noch einmal oder wählen Sie „Angaben selbst eingeben“.",
+  network: "Wir konnten unseren Server nicht erreichen. Prüfen Sie Ihre Internetverbindung und versuchen Sie es noch einmal.",
   not_html: "Unter dieser Adresse ist keine Website. Prüfen Sie die Adresse.",
 }[code] || "Diese Website war nicht erreichbar. Prüfen Sie die Adresse oder wählen Sie „Angaben selbst eingeben“.");
 
@@ -673,6 +692,7 @@ function updateShop() {
   const locked = isLocked();
   const working = !editor.hidden;
   const canEdit = hasOwn() && !busy && !locked && previewReady;
+  const wasLocked = !lockBox.hidden;
   lockBox.hidden = !locked || busy || !previewReady;
   form.hidden = locked || !hasOwn();
   input.disabled = send.disabled = !canEdit;
@@ -710,6 +730,8 @@ function updateShop() {
     : "Veröffentlichen lassen";
   $("#mobile-package").textContent = openPackage.textContent;
   updatePlan();
+  // The lock box takes room below the chat: keep the last message in view.
+  if (!wasLocked && !lockBox.hidden) log.scrollTop = log.scrollHeight;
 }
 
 $("#v0-project-copy").addEventListener("click", async () => {
@@ -897,10 +919,11 @@ function remember(after) {
   try { sessionStorage.setItem(AFTER, JSON.stringify(after)); } catch { /* blocked: the visitor clicks again after signing in */ }
 }
 
-function takeAfter() {
+/** `keep`: signing in failed; the next attempt still leads where the visitor wanted to go. */
+function takeAfter(keep = false) {
   try {
     const after = JSON.parse(sessionStorage.getItem(AFTER) || "null");
-    sessionStorage.removeItem(AFTER);
+    if (!keep) sessionStorage.removeItem(AFTER);
     return after && typeof after === "object" ? after : null;
   } catch {
     return null;
@@ -942,7 +965,7 @@ request.addEventListener("click", async () => {
     ...(social ? [`Dazu: Social Media Start (49,90 € im ersten Monat, danach 29,90 € im Monat)`, `Social-Media-Kanäle: ${selectedChannels.join(", ") || "Noch offen"}`] : []),
     ...(wishes.length ? ["", "Meine Änderungswünsche im Studio:", ...wishes] : []),
   ].join("\n").slice(0, 3900);
-  const company = (versions[current]?.own ? versions[current].html.match(/<(?:header|nav)[\s\S]*?>([^<]{2,60})</i)?.[1] || "" : "").trim();
+  const company = (versions[current]?.own ? versions[current].html.match(/<(?:header|nav)[\s\S]*?>\s*([^<\s][^<]{1,59})</i)?.[1] || "" : "").trim();
   try {
     sessionStorage.setItem("nd-website-draft", JSON.stringify({ company, message, businessPackage: true }));
     packageDialog.close();
@@ -1483,7 +1506,7 @@ async function start() {
   const note = takeNote(hashNote);
   updateAccount();
   checkoutForm.elements.terms.checked = checkoutForm.elements.start.checked = false;
-  const tabAfter = takeAfter();
+  const tabAfter = takeAfter(note === "fehler");
   const after = loginToken ? loginAfter : tabAfter;
   if (note === "google-neu" && account?.google) await window.ndTrackStudio?.("sign_up", { method: "google" }, true);
   if (account && (toPanel || after?.next === "panel")) {

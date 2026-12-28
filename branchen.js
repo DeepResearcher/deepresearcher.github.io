@@ -1,4 +1,5 @@
-// Sector pages (/website-branchen, /website-fuer-…): German only, so no language switch, just the menu and the year.
+// Sector pages (/website-branchen, /website-fuer-…), legal pages and /kundenbereich: one language each, so no
+// language switch, just the menu and the year.
 const menuToggle = document.querySelector(".menu-toggle");
 const primaryNav = document.querySelector(".primary-nav");
 
@@ -13,3 +14,11 @@ primaryNav?.querySelectorAll("a").forEach((link) => link.addEventListener("click
 
 const year = document.getElementById("year");
 if (year) year.textContent = String(new Date().getFullYear());
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !primaryNav?.classList.contains("is-open")) return;
+  primaryNav.classList.remove("is-open");
+  menuToggle?.setAttribute("aria-expanded", "false");
+  document.body.classList.remove("menu-open");
+  menuToggle?.focus();
+});

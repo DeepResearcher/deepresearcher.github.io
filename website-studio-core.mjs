@@ -1,8 +1,10 @@
 // Website-Studio: what the studio page (website-studio.mjs) and the preview frame
 // (website-studio-frame.mjs) share, so both see a design the same way.
 
-const BLOCKED = "script, iframe, frame, object, embed, noscript, template, link, meta, base, form[action], portal";
-const URL_ATTRIBUTES = ["href", "src", "action", "formaction", "xlink:href", "poster"];
+const BLOCKED = "script, iframe, frame, object, embed, noscript, template, link, meta, base, portal";
+// A form stays visible in the design but can never send anything: it loses where to.
+const SEND_ATTRIBUTES = ["action", "formaction"];
+const URL_ATTRIBUTES = ["href", "src", "xlink:href", "poster"];
 
 /**
  * The model's answer as plain body HTML: without a Markdown fence, without text before the first
@@ -31,7 +33,7 @@ export function sanitizeBody(html, parser = new DOMParser()) {
     for (const attribute of [...element.attributes]) {
       const name = attribute.name.toLowerCase();
       const value = attribute.value.trim().toLowerCase();
-      if (name.startsWith("on") || name === "srcdoc" || name.startsWith("data-nd-")) element.removeAttribute(attribute.name);
+      if (name.startsWith("on") || name === "srcdoc" || name.startsWith("data-nd-") || SEND_ATTRIBUTES.includes(name)) element.removeAttribute(attribute.name);
       else if (URL_ATTRIBUTES.includes(name) && /^(?:javascript|vbscript|data:text\/html)/.test(value)) element.setAttribute(attribute.name, "#");
     }
   }
@@ -46,10 +48,13 @@ export function replaceElement(pageHtml, index, newHtml, parser = new DOMParser(
   const doc = parser.parseFromString(`<!doctype html><body>${pageHtml}</body>`, "text/html");
   const target = elementsOf(doc.body)[index];
   if (!target) return null;
-  const fragment = parser.parseFromString(`<!doctype html><body>${newHtml}</body>`, "text/html").body;
+  // Parsed where it will stand: inside <body> the parser would drop a lone <td> or <tr>.
+  const range = doc.createRange();
+  range.selectNode(target);
+  const fragment = range.createContextualFragment(newHtml);
   const replacements = [...fragment.childNodes].filter((node) => node.nodeType === 1 || node.textContent.trim());
   if (!replacements.length) return null;
-  target.replaceWith(...replacements.map((node) => doc.importNode(node, true)));
+  target.replaceWith(...replacements);
   return doc.body.innerHTML.trim();
 }
 

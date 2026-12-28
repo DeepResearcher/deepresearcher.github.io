@@ -7,3 +7,11 @@ window.addEventListener("scroll",()=>header?.classList.toggle("is-scrolled",wind
 const observer="IntersectionObserver" in window?new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){entry.target.classList.add("is-visible");observer.unobserve(entry.target);}}),{threshold:.12}):null;
 document.querySelectorAll(".reveal").forEach(element=>observer?observer.observe(element):element.classList.add("is-visible"));
 const yearElement=document.getElementById("year");if(yearElement)yearElement.textContent=new Date().getFullYear();let initialLanguage="de";try{initialLanguage=window.NARLI_PAGE_LANG||localStorage.getItem("narli-language")||"de";}catch(e){}setLanguage(initialLanguage);
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !primaryNav?.classList.contains("is-open")) return;
+  primaryNav.classList.remove("is-open");
+  menuToggle?.setAttribute("aria-expanded", "false");
+  document.body.classList.remove("menu-open");
+  menuToggle?.focus();
+});

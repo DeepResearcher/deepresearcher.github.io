@@ -286,16 +286,16 @@ function head({ title, description, path, jsonLd }) {
   <script type="application/ld+json">${JSON.stringify(jsonLd).replace(/</g, "\\u003c")}</script>
   <meta name="theme-color" content="#ffffff">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="styles.css?v=20261228-1">
   <link rel="stylesheet" href="enhancements.css?v=20260724-landing-1">
   <link rel="stylesheet" href="redesign.css">
-  <link rel="stylesheet" href="landing-pages.css?v=20260724-1">
+  <link rel="stylesheet" href="landing-pages.css?v=20261228-1">
   <link rel="stylesheet" href="webservice.css?v=20261223-1">
-  <link rel="stylesheet" href="cookie-consent.css?v=20261115-1">
+  <link rel="stylesheet" href="cookie-consent.css?v=20261228-1">
   <link rel="stylesheet" href="light-theme.css?v=20261126-1">
   <link rel="stylesheet" href="support-chat.css?v=20261130-1">
   <link rel="stylesheet" href="branchen.css?v=2">
-  <script src="branchen.js?v=1" defer></script>
+  <script src="branchen.js?v=2" defer></script>
   <script src="cookie-consent.js?v=20261115-2" defer></script>
   <script src="support-chat.js?v=20261130-1" defer></script>
 </head>`;

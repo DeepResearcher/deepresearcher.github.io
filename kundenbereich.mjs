@@ -170,7 +170,7 @@ async function load() {
   $("#panel-error").hidden = true;
   const result = await api("/panel").catch(() => null);
   $("#panel-loading").hidden = true;
-  if (!result?.ok && result?.status !== 401) {
+  if ((!result?.ok && result?.status !== 401) || (result.ok && !Object.hasOwn(result.data || {}, "account"))) {
     $("#panel-error").hidden = false;
     return;
   }
@@ -199,5 +199,8 @@ $("#panel-logout").addEventListener("click", (event) => {
     return "/kundenbereich";
   });
 });
+
+// Browser "Back" from the studio or Stripe can show this page as it was left, with its buttons switched off.
+window.addEventListener("pageshow", (event) => { if (event.persisted) location.reload(); });
 
 load();

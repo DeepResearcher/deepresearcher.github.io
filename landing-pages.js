@@ -10,7 +10,8 @@ const commonTranslations = {
     "nav.games": "Serious Games",
     "nav.outputs": "Digital Outputs",
     "nav.contact": "Kontakt",
-    "footer.tagline": "Digital Outputs for European Projects"
+    "footer.tagline": "Digital Outputs for European Projects",
+    "footer.privacy": "Datenschutz"
   },
   en: {
     "access.skip": "Skip to content",
@@ -23,7 +24,8 @@ const commonTranslations = {
     "nav.games": "Serious Games",
     "nav.outputs": "Digital Outputs",
     "nav.contact": "Contact",
-    "footer.tagline": "Digital Outputs for European Projects"
+    "footer.tagline": "Digital Outputs for European Projects",
+    "footer.privacy": "Privacy"
   }
 };
 
@@ -316,7 +318,7 @@ const pageTranslations = {
       "hero.title": "Ihre Website in 3 Tagen. Wir erstellen alles für Sie.",
       "hero.text": "Eine professionelle Website ist heute einfacher, als Sie denken. Sie sagen uns, was Sie brauchen. Wir übernehmen Design, Technik, Domain, E-Mail und Zahlungen und übergeben Ihnen eine fertige Website.",
       "hero.ctaPrimary": "Website anfragen",
-      "hero.ctaDraft": "Website & Business-Paket planen",
+      "hero.ctaDraft": "Website im Studio planen",
       "hero.ctaSecondary": "So funktioniert es",
       "hero.cardLabel": "Alles inklusive",
       "hero.item1": "Design und Umsetzung durch unser Team",
@@ -824,3 +826,11 @@ try {
   initialLanguage = window.NARLI_PAGE_LANG || localStorage.getItem("narli-language") || "de";
 } catch (error) {}
 setLanguage(initialLanguage);
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || !primaryNav?.classList.contains("is-open")) return;
+  primaryNav.classList.remove("is-open");
+  menuToggle?.setAttribute("aria-expanded", "false");
+  document.body.classList.remove("menu-open");
+  menuToggle?.focus();
+});

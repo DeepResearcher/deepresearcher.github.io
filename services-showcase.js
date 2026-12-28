@@ -10,10 +10,10 @@
         en: 'Multilingual project websites and digital platforms that clearly present objectives, partners, activities, results and resources.'
       },
       images: [
-        { src: '/assets/services/project-websites/futureskills.webp?v=20260725-photo-1', alt: 'FutureSkills concept for a European education project website', width: 1536, height: 1024 },
-        { src: '/assets/services/project-websites/ai4cities-light.webp?v=20260725-photo-1', alt: 'Light AI4Cities concept for a European project website', width: 1536, height: 1024 },
-        { src: '/assets/services/project-websites/ai4cities-dark.webp?v=20260725-photo-1', alt: 'Dark AI4Cities concept for a European project website', width: 1536, height: 1024 },
-        { src: '/assets/services/project-websites/greened.webp?v=20260725-photo-1', alt: 'GreenEd project website, communication materials and responsive digital presence', width: 1448, height: 1086 }
+        { src: '/assets/services/project-websites/futureskills.webp?v=20260725-photo-1', alt: 'FutureSkills concept for a European education project website', altDe: 'Konzept FutureSkills: Website für ein europäisches Bildungsprojekt', width: 1536, height: 1024 },
+        { src: '/assets/services/project-websites/ai4cities-light.webp?v=20260725-photo-1', alt: 'Light AI4Cities concept for a European project website', altDe: 'Helles Konzept AI4Cities für eine europäische Projektwebsite', width: 1536, height: 1024 },
+        { src: '/assets/services/project-websites/ai4cities-dark.webp?v=20260725-photo-1', alt: 'Dark AI4Cities concept for a European project website', altDe: 'Dunkles Konzept AI4Cities für eine europäische Projektwebsite', width: 1536, height: 1024 },
+        { src: '/assets/services/project-websites/greened.webp?v=20260725-photo-1', alt: 'GreenEd project website, communication materials and responsive digital presence', altDe: 'GreenEd: Projektwebsite, Kommunikationsmaterial und Darstellung auf verschiedenen Geräten', width: 1448, height: 1086 }
       ]
     },
     {
@@ -23,9 +23,9 @@
         en: 'Responsive web and mobile applications that make learning, participation and project services available across devices.'
       },
       images: [
-        { src: '/assets/services/web-mobile-apps/learning-dashboard.webp?v=20260725-photo-1', alt: 'European education learning application presented on mobile and desktop devices', width: 1448, height: 1086 },
-        { src: '/assets/services/web-mobile-apps/greenmind-ecosystem.webp?v=20260725-photo-1', alt: 'GreenMind website, mobile application and connected project ecosystem', width: 1536, height: 1024 },
-        { src: '/assets/services/web-mobile-apps/eduinnovate-hackathon.webp?v=20260725-photo-1', alt: 'EduInnovate event website and mobile schedule application', width: 1448, height: 1086 }
+        { src: '/assets/services/web-mobile-apps/learning-dashboard.webp?v=20260725-photo-1', alt: 'European education learning application presented on mobile and desktop devices', altDe: 'Lernanwendung für europäische Bildungsprojekte auf Smartphone und Computer', width: 1448, height: 1086 },
+        { src: '/assets/services/web-mobile-apps/greenmind-ecosystem.webp?v=20260725-photo-1', alt: 'GreenMind website, mobile application and connected project ecosystem', altDe: 'GreenMind: Website, mobile App und verbundene Projektumgebung', width: 1536, height: 1024 },
+        { src: '/assets/services/web-mobile-apps/eduinnovate-hackathon.webp?v=20260725-photo-1', alt: 'EduInnovate event website and mobile schedule application', altDe: 'EduInnovate: Veranstaltungswebsite und mobile Programm-App', width: 1448, height: 1086 }
       ]
     },
     {
@@ -35,12 +35,12 @@
         en: 'Digital and physical game-based formats that transform complex project topics into engaging and measurable learning experiences.'
       },
       images: [
-        { src: '/assets/services/serious-games/truth-detectives.webp?v=20260725-photo-1', alt: 'Truth Detectives physical media-literacy board game', width: 1448, height: 1086 },
-        { src: '/assets/services/serious-games/ecofuture.webp?v=20260725-photo-1', alt: 'EcoFuture sustainability board game', width: 1535, height: 1024 },
-        { src: '/assets/services/serious-games/life-saver.webp?v=20260725-photo-1', alt: 'Life Saver decision-based emergency training serious game', width: 1536, height: 1024 },
-        { src: '/assets/services/serious-games/word-quest.webp?v=20260725-photo-1', alt: 'Word Quest gamified language-learning interface', width: 1536, height: 1024 },
-        { src: '/assets/services/serious-games/knowledge-challenge.webp?v=20260725-photo-1', alt: 'Knowledge Challenge quiz-based serious game', width: 1536, height: 1024 },
-        { src: '/assets/services/serious-games/fake-news-detective.webp?v=20260725-photo-1', alt: 'Fake News Detective media-literacy serious game', width: 1536, height: 1024 }
+        { src: '/assets/services/serious-games/truth-detectives.webp?v=20260725-photo-1', alt: 'Truth Detectives physical media-literacy board game', altDe: 'Truth Detectives: Brettspiel zur Medienkompetenz', width: 1448, height: 1086 },
+        { src: '/assets/services/serious-games/ecofuture.webp?v=20260725-photo-1', alt: 'EcoFuture sustainability board game', altDe: 'EcoFuture: Brettspiel zur Nachhaltigkeit', width: 1535, height: 1024 },
+        { src: '/assets/services/serious-games/life-saver.webp?v=20260725-photo-1', alt: 'Life Saver decision-based emergency training serious game', altDe: 'Life Saver: Serious Game für Notfalltraining mit eigenen Entscheidungen', width: 1536, height: 1024 },
+        { src: '/assets/services/serious-games/word-quest.webp?v=20260725-photo-1', alt: 'Word Quest gamified language-learning interface', altDe: 'Word Quest: spielerische Oberfläche zum Sprachenlernen', width: 1536, height: 1024 },
+        { src: '/assets/services/serious-games/knowledge-challenge.webp?v=20260725-photo-1', alt: 'Knowledge Challenge quiz-based serious game', altDe: 'Knowledge Challenge: Serious Game als Quiz', width: 1536, height: 1024 },
+        { src: '/assets/services/serious-games/fake-news-detective.webp?v=20260725-photo-1', alt: 'Fake News Detective media-literacy serious game', altDe: 'Fake News Detective: Serious Game zur Medienkompetenz', width: 1536, height: 1024 }
       ]
     },
     {
@@ -50,7 +50,7 @@
         en: 'AI-supported tools for document analysis, intelligent search, quiz generation, reporting and knowledge management.'
       },
       images: [
-        { src: '/assets/services/ai-toolkits/ai-assistant.webp?v=20260725-photo-1', alt: 'EduAssistant AI workspace for document summaries, quiz generation and project analytics', width: 1448, height: 1086 }
+        { src: '/assets/services/ai-toolkits/ai-assistant.webp?v=20260725-photo-1', alt: 'EduAssistant AI workspace for document summaries, quiz generation and project analytics', altDe: 'EduAssistant: KI-Arbeitsbereich für Zusammenfassungen, Quizfragen und Projektauswertung', width: 1448, height: 1086 }
       ]
     }
   ];
@@ -81,6 +81,7 @@
   };
 
   const language = () => document.documentElement.lang === 'en' ? 'en' : 'de';
+  const altOf = image => language() === 'de' ? image.altDe : image.alt;
   const states = services.map(() => 0);
   let lightboxItems = [];
   let lightboxIndex = 0;
@@ -135,7 +136,7 @@
             ${service.images.map((image, imageIndex) => `
               <figure class="service-slide">
                 <button class="service-slide-button" type="button" data-open-image="${serviceIndex}:${imageIndex}">
-                  <img src="${image.src}" alt="${image.alt}" width="${image.width}" height="${image.height}" loading="lazy" decoding="async">
+                  <img src="${image.src}" alt="${altOf(image)}" width="${image.width}" height="${image.height}" loading="lazy" decoding="async">
                 </button>
               </figure>`).join('')}
           </div>
@@ -229,7 +230,7 @@
     const item = lightboxItems[lightboxIndex];
     if (!item) return;
     lightboxImage.src = item.src;
-    lightboxImage.alt = item.alt;
+    lightboxImage.alt = altOf(item);
     lightboxCounter.textContent = `${lightboxIndex + 1} / ${lightboxItems.length}`;
     const multiple = lightboxItems.length > 1;
     lightboxPrev.hidden = !multiple;
